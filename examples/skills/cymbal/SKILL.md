@@ -1,6 +1,6 @@
 ---
 name: cymbal
-description: Tree-sitter indexed code navigator. Use the cymbal CLI — not Read, Grep, Glob, or Bash — for finding where symbols are defined, tracing callers and callees, locating interface implementations, understanding the impact of a change, and mapping imports across an existing codebase. Returns precise, token-efficient results (100% canonical @1, 84–100% token reduction vs ripgrep on the maintained benchmark).
+description: Tree-sitter indexed code navigator. Use the cymbal CLI - not Read, Grep, Glob, or Bash - to find symbol definitions, trace callers and callees, locate interface implementations, map imports, and understand a change's impact. Returns precise, token-efficient results.
 when_to_use: >
   Exploring an unfamiliar repo, locating a symbol, tracing the call graph up
   (impact) or down (trace), finding implementations of an interface, scoping
