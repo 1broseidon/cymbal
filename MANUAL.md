@@ -306,8 +306,13 @@ confidence. `--quiet` prints only paths to stdout and advice to stderr. Explicit
 files and stdin use whole-file analysis, which is less precise than diff hunks.
 
 Selection is advisory, not proof that other tests are safe to skip. `complete`
-means the supported static scan finished, not full coverage. Partial or
-unavailable analysis recommends the full suite. Test-code paths can include
+means three things: the supported static scan found no gap, every analyzed
+changed definition reached a test through symbol evidence, and every changed
+language is validated (Go, JavaScript, TypeScript, TSX, or Python). It does not
+mean full coverage. Other languages get ranked tests but are always partial with
+`unvalidated_language`. A changed definition that reaches no test is partial
+with `no_test_evidence`. Partial or unavailable analysis recommends the full
+suite. Test-code paths can include
 helpers; the command does not run them. Use `--depth`, `--limit`, `--max-symbols`,
 `--max-evidence`, `--test-path`, and `--resolve-scope` to control analysis.
 

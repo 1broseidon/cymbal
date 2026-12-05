@@ -280,12 +280,21 @@ func TestAffectedTestsEmptyDiffAndAnalyzedSeedWithoutTests(t *testing.T) {
 		out, _, err := runAffectedCLI(t, repo, nil, "--json")
 		r := affectedCLIResult(t, out, err)
 		affectedCLIPaths(t, r)
-		if r.Status != "complete" || r.Fallback.Recommended || len(r.Limitations) != 0 {
-			t.Fatalf("changed=%t: %+v", changed, r)
-		}
 		requireOutputContains(t, out, `"tests": []`)
-		requireOutputContains(t, out, `"limitations": []`)
 		requireOutputContains(t, out, "safe to skip")
+		if !changed {
+			if r.Status != "complete" || r.Fallback.Recommended || len(r.Limitations) != 0 {
+				t.Fatalf("empty diff: %+v", r)
+			}
+			requireOutputContains(t, out, `"limitations": []`)
+			continue
+		}
+		// An analyzed definition that reaches no test is not proven complete.
+		affectedCLIGap(t, r, "no_test_evidence", "source.go")
+		affectedCLIAdvice(t, r)
+		if len(r.Limitations) != 1 {
+			t.Fatalf("unexpected limitations, such as depth_limit: %+v", r.Limitations)
+		}
 	}
 }
 

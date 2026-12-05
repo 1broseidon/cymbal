@@ -99,6 +99,13 @@ type AffectedTestsResult struct {
 	Fallback         AffectedTestsFallback     `json:"fallback"`
 }
 
+// completenessLanguages are the index languages whose test selection the
+// affected-tests bench validated. Only these languages can report complete;
+// add a language here only when bench cases for it pass.
+var completenessLanguages = map[string]bool{"go": true, "javascript": true, "typescript": true, "tsx": true, "python": true}
+
+const unvalidatedLanguageMessage = "Test selection for this language is not validated as complete."
+
 const affectedAdvisory = "Selection does not prove that unselected tests are safe to skip."
 const affectedStatic = "Static name-based analysis cannot resolve every callback, alias, reflection, or interface dispatch. Classified test paths are not a runnable test inventory."
 
@@ -178,8 +185,13 @@ func FindAffectedTests(dbPath string, input AffectedTestsInput, opts AffectedTes
 		a.gap("file_precision", "Whole-file input cannot identify which definitions changed.", "", nil)
 	}
 	for _, p := range sortedKeys(files) {
-		if _, ok := q.files[p]; !ok {
+		lang, ok := q.files[p]
+		if !ok {
 			a.gap("missing_file", "Changed path is not in the live index.", p, nil)
+			continue
+		}
+		if !completenessLanguages[lang] {
+			a.gap("unvalidated_language", unvalidatedLanguageMessage, p, nil)
 		}
 	}
 	ordered := make([]AffectedTestSymbol, 0, len(seeds))
@@ -197,6 +209,11 @@ func FindAffectedTests(dbPath string, input AffectedTestsInput, opts AffectedTes
 	fileSeeds := map[string][]AffectedTestSymbol{}
 	for _, s := range admitted {
 		fileSeeds[s.Path] = append(fileSeeds[s.Path], s)
+		// An empty seed language is covered by the indexed path language or by
+		// missing_file for an unindexed path.
+		if s.Language != "" && !completenessLanguages[s.Language] {
+			a.gap("unvalidated_language", unvalidatedLanguageMessage, s.Path, nil)
+		}
 	}
 	analyzed := false
 	productionPaths := []string{}
@@ -246,6 +263,9 @@ func FindAffectedTests(dbPath string, input AffectedTestsInput, opts AffectedTes
 			if e != nil {
 				return nil, e
 			}
+		}
+		if live && !s.Deleted && !symbolCandidate {
+			a.gap("no_test_evidence", "No test was reached through symbol evidence for this changed definition.", s.Path, &s)
 		}
 		fallbackPaths[s.Path] = fallbackPaths[s.Path] || !symbolCandidate
 	}

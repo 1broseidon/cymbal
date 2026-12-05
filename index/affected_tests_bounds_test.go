@@ -116,9 +116,11 @@ func TestAffectedTestsDepthBounds(t *testing.T) {
 		})
 	}
 	// A production leaf exactly at the numeric boundary has no additional work.
+	// It reaches no test, so the result is partial without a false truncation.
 	f := newAffectedFixture(t, map[string]string{"source.go": "package p\nfunc target() {}\n", "leaf.go": "package p\nfunc leaf() { target() }\n"})
 	r := selectAffected(t, f, AffectedTestsInput{Symbols: []AffectedTestSymbol{f.seed(t, "source.go", "target")}}, AffectedTestsOptions{Depth: 1})
-	if r.Status != "complete" || hasAffectedCode(r, "depth_limit") {
+	assertAffectedGap(t, r, "no_test_evidence")
+	if hasAffectedCode(r, "depth_limit") {
 		t.Fatalf("exhausted production frontier: %+v", r)
 	}
 }

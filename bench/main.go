@@ -1,6 +1,7 @@
 // bench/main.go — Benchmark harness for cymbal.
 //
-// Measures: speed, accuracy, token efficiency, JIT freshness, agent workflow savings.
+// Measures: speed, accuracy, token efficiency, JIT freshness, agent workflow savings,
+// and affected-test selection safety.
 //
 // Usage:
 //
@@ -46,6 +47,8 @@ type Repo struct {
 	Symbols    []Symbol               `yaml:"symbols"`
 	Footguns   []FootgunCase          `yaml:"footguns"`
 	MultiCases []GroundTruthMultiCase `yaml:"multi_cases"`
+	// AffectedTests are optional edit cases for `cymbal affected-tests`.
+	AffectedTests []AffectedTestsCase `yaml:"affected_tests"`
 }
 
 type Symbol struct {
@@ -169,6 +172,8 @@ type BenchReport struct {
 	GroundTruth GroundTruthSummary  `json:"ground_truth"`
 	Canonical   CanonicalSummary    `json:"canonical"`
 	Footguns    AccuracySummary     `json:"footguns"`
+	// AffectedTests counts passed edit cases. Any failed case fails check.
+	AffectedTests AccuracySummary `json:"affected_tests"`
 }
 
 type OpTiming struct {
@@ -195,7 +200,7 @@ func entryKey(repo, tool string, op Op, symbol string) string {
 	return fmt.Sprintf("%s/%s/%s/%s", repo, tool, op, symbol)
 }
 
-func buildReport(results []Result, accuracy []AccuracyCheck, groundTruth GroundTruthSummary, canonical CanonicalSummary, footguns []FootgunResult) *BenchReport {
+func buildReport(results []Result, accuracy []AccuracyCheck, groundTruth GroundTruthSummary, canonical CanonicalSummary, footguns []FootgunResult, affected []AffectedTestsResult) *BenchReport {
 	report := &BenchReport{
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 		Platform:  fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
@@ -226,6 +231,7 @@ func buildReport(results []Result, accuracy []AccuracyCheck, groundTruth GroundT
 		}
 	}
 	report.Footguns = AccuracySummary{Passed: footgunPassed, Total: len(footguns)}
+	report.AffectedTests = AccuracySummary{Passed: len(affected) - affectedTestsFailures(affected), Total: len(affected)}
 	return report
 }
 
@@ -353,6 +359,11 @@ func compareResults(current, baseline *BenchReport) (bool, string) {
 		fmt.Fprintf(&b, "  FAIL   | footgun regression: %d/%d -> %d/%d\n",
 			baseline.Footguns.Passed, baseline.Footguns.Total,
 			current.Footguns.Passed, current.Footguns.Total)
+		allPassed = false
+	}
+	if current.AffectedTests.Passed < current.AffectedTests.Total {
+		fmt.Fprintf(&b, "  FAIL   | affected-tests cases failed: %d/%d passed\n",
+			current.AffectedTests.Passed, current.AffectedTests.Total)
 		allPassed = false
 	}
 
@@ -938,6 +949,7 @@ type benchOutput struct {
 	footguns           []FootgunResult
 	freshness          []FreshnessResult
 	workflows          []WorkflowResult
+	affectedTests      []AffectedTestsResult
 	report             *BenchReport
 }
 
@@ -958,6 +970,7 @@ func executeBench(corpus Corpus, corpusDir, cymbalBin string) (*benchOutput, err
 	footguns := runPhase5Footguns(cymbalBin, corpus.Repos, corpusDir)
 	freshness := runPhase6Freshness(cymbalBin, corpus.Repos, corpusDir)
 	workflows := runPhase7Workflow(cymbalBin, corpus.Repos, corpusDir)
+	affectedTests := runPhase8AffectedTests(cymbalBin, corpus.Repos, corpusDir)
 
 	return &benchOutput{
 		results:            results,
@@ -970,7 +983,8 @@ func executeBench(corpus Corpus, corpusDir, cymbalBin string) (*benchOutput, err
 		footguns:           footguns,
 		freshness:          freshness,
 		workflows:          workflows,
-		report:             buildReport(results, accuracy, groundTruthSummary, canonicalSummary, footguns),
+		affectedTests:      affectedTests,
+		report:             buildReport(results, accuracy, groundTruthSummary, canonicalSummary, footguns, affectedTests),
 	}, nil
 }
 
@@ -1170,7 +1184,7 @@ func cmdRun(corpus Corpus, corpusDir, cymbalBin string) error {
 	}
 
 	// Write markdown report
-	md := generateReport(out.results, out.available, out.accuracy, out.groundTruth, out.groundTruthSummary, out.canonical, out.canonicalSummary, out.footguns, out.freshness, out.workflows)
+	md := generateReport(out.results, out.available, out.accuracy, out.groundTruth, out.groundTruthSummary, out.canonical, out.canonicalSummary, out.footguns, out.freshness, out.workflows, out.affectedTests)
 	mdPath := filepath.Join("bench", "RESULTS.md")
 	if err := os.WriteFile(mdPath, []byte(md), 0o644); err != nil {
 		return err
@@ -1184,12 +1198,15 @@ func cmdRun(corpus Corpus, corpusDir, cymbalBin string) error {
 	}
 	fmt.Printf("JSON written to %s\n", jsonPath)
 
+	if n := affectedTestsFailures(out.affectedTests); n > 0 {
+		return fmt.Errorf("%d affected-tests case(s) failed", n)
+	}
 	return nil
 }
 
 // ── Report generation ──────────────────────────────────────────────
 
-func generateReport(results []Result, tools []Tool, accuracy []AccuracyCheck, groundTruth []GroundTruthCheck, groundTruthSummary GroundTruthSummary, canonical []CanonicalCaseResult, canonicalSummary CanonicalSummary, footguns []FootgunResult, freshness []FreshnessResult, workflows []WorkflowResult) string {
+func generateReport(results []Result, tools []Tool, accuracy []AccuracyCheck, groundTruth []GroundTruthCheck, groundTruthSummary GroundTruthSummary, canonical []CanonicalCaseResult, canonicalSummary CanonicalSummary, footguns []FootgunResult, freshness []FreshnessResult, workflows []WorkflowResult, affectedTests []AffectedTestsResult) string {
 	var b strings.Builder
 
 	writeReportHeader(&b)
@@ -1212,6 +1229,7 @@ func generateReport(results []Result, tools []Tool, accuracy []AccuracyCheck, gr
 	writeFootgunSection(&b, footguns)
 	writeFreshnessSection(&b, freshness)
 	writeWorkflowSection(&b, workflows)
+	writeAffectedTestsSection(&b, affectedTests)
 
 	return b.String()
 }

@@ -259,11 +259,20 @@ func TestAffectedTestsWholeFileDiscoversAllDefinitions(t *testing.T) {
 
 func TestAffectedTestsNoChangeAndNoCandidates(t *testing.T) {
 	f := newAffectedFixture(t, map[string]string{"source.go": "package p\nfunc isolated() {}\n"})
-	for _, in := range []AffectedTestsInput{{}, {Symbols: []AffectedTestSymbol{f.seed(t, "source.go", "isolated")}}} {
-		r := selectAffected(t, f, in, AffectedTestsOptions{})
+	for _, tc := range []struct {
+		in     AffectedTestsInput
+		status string
+	}{{AffectedTestsInput{}, "complete"}, {AffectedTestsInput{Symbols: []AffectedTestSymbol{f.seed(t, "source.go", "isolated")}}, "partial"}} {
+		r := selectAffected(t, f, tc.in, AffectedTestsOptions{})
 		assertAffectedPaths(t, r)
-		if r.Status != "complete" || r.SchemaVersion != 1 || r.Tests == nil || r.Limitations == nil || r.Fallback.Advisory == "" {
-			t.Fatalf("complete empty result: %+v", r)
+		if r.Status != tc.status || r.SchemaVersion != 1 || r.Tests == nil || r.Limitations == nil || r.Fallback.Advisory == "" {
+			t.Fatalf("empty result: %+v", r)
+		}
+		if tc.status == "partial" {
+			assertAffectedGap(t, r, "no_test_evidence")
+			if hasAffectedCode(r, "depth_limit") {
+				t.Fatalf("seed without callers reported truncation: %+v", r)
+			}
 		}
 		b, _ := json.Marshal(r)
 		if strings.Contains(string(b), ":null") {

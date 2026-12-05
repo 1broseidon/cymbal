@@ -70,7 +70,7 @@ Cymbal provides code navigation for people and AI agents. It identifies code sym
 
 **Confidence**: The strength of a selection's best evidence: high, medium, or low. It is not the probability of test coverage or a correctness guarantee.
 
-**Analysis status**: The state of an affected-test scan: complete, partial, or unavailable. Complete means the supported static scan finished without a detected gap, not that test coverage is complete. Partial and unavailable results recommend running the full suite.
+**Analysis status**: The state of an affected-test scan: complete, partial, or unavailable. Complete means that the supported static scan found no gap, that every analyzed changed definition reached a test through symbol evidence, and that every changed language is in the bench-validated set (Go, JavaScript, TypeScript, TSX, Python). It does not mean that test coverage is complete. Partial and unavailable results recommend running the full suite.
 
 **Graph**: A relationship view with nodes and edges. It can show calls, imports, or implements relationships. It is distinct from a list of reference sites.
 

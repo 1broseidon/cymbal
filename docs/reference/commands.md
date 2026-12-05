@@ -589,15 +589,33 @@ are not resolved. Every result retains the static-analysis warning.
 
 ### Status, fallback, and JSON stability
 
-- `complete`: the supported static scan finished without a detected gap. It does
-  **not** mean full test coverage. An empty diff is complete with no tests.
-- `partial`: analysis found an input, precision, traversal, or inference gap.
+- `complete`: all of these conditions are true:
+  - the supported static scan finished with no detected gap;
+  - every analyzed changed definition reached a test through symbol evidence
+    (a direct or transitive reference);
+  - every changed path and definition is in a validated language: Go,
+    JavaScript, TypeScript, TSX, or Python (index languages `go`, `javascript`,
+    `typescript`, `tsx`, and `python`).
+
+  `complete` does **not** mean full test coverage. An empty diff is complete
+  with no tests.
+- `partial`: analysis found an input, precision, traversal, or inference gap,
+  an analyzed definition without symbol test evidence, or an unvalidated language.
 - `unavailable`: nonempty input had no analyzable seed or applicable evidence.
-  No selected tests alone does not make an otherwise analyzed seed unavailable.
+  An analyzed definition that reaches no test is `partial` with
+  `no_test_evidence`, not `unavailable`.
+
+A language is validated only when the multi-language bench (`go run ./bench run`)
+has cases for it that pass. Other languages still get ranked tests and evidence.
+Their results are always `partial` with `unvalidated_language`, so they always
+recommend the full suite. Tests in the same file as the code, data-driven tests,
+and shell-script tests do not reference code through symbols that the index can
+follow. These two rules stop such missed tests from producing `complete`.
 
 Limits, ambiguity, deleted/missing definitions, skipped blobs, renames, conflicts,
 unsupported files, content outside symbols, file precision, heuristic imports or
-naming, and encountered indirect dispatch appear in `limitations`. Every cutoff
+naming, encountered indirect dispatch, definitions without symbol test evidence,
+and unvalidated languages appear in `limitations`. Every cutoff
 is explicit; reaching a bound with no omitted work is not truncation. Partial
 and unavailable results set `fallback.recommended: true` and say to run the full
 suite. All statuses warn that other tests are not proven safe to skip.
@@ -639,9 +657,16 @@ Stable reason codes include `seed_limit`, `evidence_limit`, `result_limit`,
 `ambiguous_blob_identity`, `missing_live_seed`, `deleted_seed`,
 `missing_file`, `no_symbol_seed`, `file_precision`, `heuristic_import`,
 `heuristic_naming`, `indirect_dispatch`, `renamed`, `metadata_only`, `binary`,
-`conflicted`, `unsupported`, `oversized`, `unreadable`, `parse_failed`, and
-`outside_symbols`, and `uncontained_reference`. Messages explain the specific gap; consumers should use codes
-rather than parse message text. New reason codes can be added.
+`conflicted`, `unsupported`, `oversized`, `unreadable`, `parse_failed`,
+`outside_symbols`, `uncontained_reference`, `no_test_evidence`, and
+`unvalidated_language`. Messages explain the specific gap; consumers should use
+codes rather than parse message text. New reason codes can be added.
+
+- `no_test_evidence`: an analyzed live changed definition reached no test
+  through a direct or transitive reference. Its `seed` names the definition.
+  Import or naming matches can still select tests for it.
+- `unvalidated_language`: a changed path or definition is in a language outside
+  the validated set. Its `path` names the changed file.
 
 Requirement source: [issue #77](https://github.com/1broseidon/cymbal/issues/77).
 
