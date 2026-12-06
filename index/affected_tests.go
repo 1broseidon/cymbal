@@ -267,6 +267,12 @@ func FindAffectedTests(dbPath string, input AffectedTestsInput, opts AffectedTes
 		if live && !s.Deleted && !symbolCandidate {
 			a.gap("no_test_evidence", "No test was reached through symbol evidence for this changed definition.", s.Path, &s)
 		}
+		// The index records calls, composite literals, and type uses, not reads
+		// of constants or variables. A matching reference can be another symbol
+		// with the same name, so it cannot show that the value's readers were found.
+		if live && !s.Deleted && (s.Kind == "constant" || s.Kind == "variable") {
+			a.gap("untracked_value_reads", "Reads of this changed constant or variable are not indexed; references cannot show which tests use it.", s.Path, &s)
+		}
 		fallbackPaths[s.Path] = fallbackPaths[s.Path] || !symbolCandidate
 	}
 	for _, gap := range input.Limitations {

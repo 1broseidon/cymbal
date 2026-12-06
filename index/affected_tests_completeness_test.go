@@ -92,3 +92,38 @@ func TestAffectedTestsValidatedLanguageWithDirectTestIsComplete(t *testing.T) {
 		})
 	}
 }
+
+// The index records calls, composite literals, and type uses, but not reads of
+// constants or variables. These fixtures follow the PR #103 maintainer case:
+// changing Max breaks TestCap, which reads Max only through Cap.
+func TestAffectedTestsChangedValueIsPartial(t *testing.T) {
+	source := "package consts\n\nconst Max = 10\n\nvar Limit = 5\n\nfunc Cap(n int) int {\n\tif n > Max {\n\t\treturn Max\n\t}\n\treturn n\n}\n"
+	capTest := "package consts\n\nimport \"testing\"\n\nfunc TestCap(t *testing.T) {\n\tif Cap(50) != 10 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n"
+	// math.Max is a call to another symbol named Max. It must not prove complete.
+	decoy := "package other\n\nimport (\n\t\"math\"\n\t\"testing\"\n)\n\nfunc TestBig(t *testing.T) { _ = math.Max(1, 2) }\n"
+	for _, tc := range []struct {
+		name, seed string
+		extra      map[string]string
+		want       []string
+	}{
+		{"constant without recorded reads", "Max", nil, nil},
+		{"variable without recorded reads", "Limit", nil, nil},
+		{"constant name called in unrelated test", "Max", map[string]string{"other/o_test.go": decoy}, []string{"other/o_test.go"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"consts/c.go": source, "consts/cap_test.go": capTest}
+			for p, content := range tc.extra {
+				files[p] = content
+			}
+			f := newAffectedFixture(t, files)
+			r := selectAffected(t, f, AffectedTestsInput{Symbols: []AffectedTestSymbol{f.seed(t, "consts/c.go", tc.seed)}}, AffectedTestsOptions{})
+			assertAffectedPaths(t, r, tc.want...)
+			assertAffectedGap(t, r, "untracked_value_reads")
+			for _, l := range r.Limitations {
+				if l.Code == "untracked_value_reads" && (l.Path != "consts/c.go" || l.Seed == nil || l.Seed.Name != tc.seed) {
+					t.Fatalf("value gap names the wrong definition: %+v", l)
+				}
+			}
+		})
+	}
+}

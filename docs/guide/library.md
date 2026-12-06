@@ -243,11 +243,12 @@ results or reconstruct explanations.
 
 See the [command contract](../reference/commands.md#cymbal-affected-tests) for
 evidence types, ordering, status definitions, reason codes, and versioning.
-Selection is advisory. `complete` needs three conditions: the supported static
+Selection is advisory. `complete` needs four conditions: the supported static
 scan found no gap, every analyzed changed definition reached a test through
-symbol evidence, and every changed language is validated (Go, JavaScript,
-TypeScript, TSX, or Python). Other cases are `partial` with `no_test_evidence`
-or `unvalidated_language`. `complete` is not full coverage. Name matching cannot resolve all dynamic dispatch; test paths can
+symbol evidence, no changed definition is a constant or variable, and every
+changed language is validated (Go, JavaScript, TypeScript, TSX, or Python).
+Other cases are `partial` with `no_test_evidence`, `untracked_value_reads`, or
+`unvalidated_language`. `complete` is not full coverage. Name matching cannot resolve all dynamic dispatch; test paths can
 include helpers. Partial or unavailable analysis recommends the full suite.
 Do not treat unselected tests as safe to skip.
 
