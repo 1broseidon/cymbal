@@ -477,8 +477,11 @@ func TestFeatureEnsureFreshDetectsOrdinaryFileEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	time.Sleep(20 * time.Millisecond)
 	if err := os.WriteFile(filePath, []byte("package main\nfunc NewName() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(filePath, future, future); err != nil {
 		t.Fatal(err)
 	}
 

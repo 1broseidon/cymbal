@@ -58,8 +58,10 @@ jobs:
       - name: Test OpenCode plugin
         run: node --test cmd/hook_assets/opencode/*.test.mjs
 
-      - name: Test
-        run: make test-coverage
+      - name: Test (race + coverage)
+        run: |
+          CGO_CFLAGS="-DSQLITE_ENABLE_FTS5" go test -race -covermode=atomic -coverprofile=coverage.txt \
+            $(go list ./... | grep -vx -e 'github.com/1broseidon/cymbal' -e 'github.com/1broseidon/cymbal/bench')
 
       - name: Convert Go coverage to LCOV
         run: .github/scripts/go-cover-to-lcov.py coverage.txt coverage.lcov
@@ -92,7 +94,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Test
+      - name: Test (race)
+        if: runner.os != 'Windows'
+        run: CGO_CFLAGS="-DSQLITE_ENABLE_FTS5" go test -race ./...
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
         run: CGO_CFLAGS="-DSQLITE_ENABLE_FTS5" go test ./...
 
   security:

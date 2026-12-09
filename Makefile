@@ -8,7 +8,7 @@ MODULE := github.com/1broseidon/cymbal
 VERSION_PKG := $(MODULE)/cmd
 LDFLAGS := -X $(VERSION_PKG).version=$(VERSION) -X $(VERSION_PKG).commit=$(COMMIT) -X $(VERSION_PKG).date=$(DATE)
 
-.PHONY: build build-check ci clean install lint test test-coverage vulncheck
+.PHONY: build build-check ci clean deadcode install lint test test-coverage test-node test-race vulncheck
 
 build:
 	CGO_CFLAGS="$(CGO_CFLAGS)" go build -ldflags "$(LDFLAGS)" -o $(BINARY) .
@@ -22,6 +22,12 @@ install:
 test:
 	CGO_CFLAGS="$(CGO_CFLAGS)" go test ./...
 
+test-race:
+	CGO_CFLAGS="$(CGO_CFLAGS)" go test -race ./...
+
+test-node:
+	node --test cmd/hook_assets/opencode/*.test.mjs
+
 # Coverage leaves out bench/, the evaluation harness, and the root package,
 # which is only main.go and has no tests. Drop the root exclusion if it gets some.
 test-coverage:
@@ -30,6 +36,9 @@ test-coverage:
 
 lint:
 	go vet ./...
+
+deadcode:
+	CGO_CFLAGS="$(CGO_CFLAGS)" go run golang.org/x/tools/cmd/deadcode@v0.53.0 -test ./...
 
 vulncheck:
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
