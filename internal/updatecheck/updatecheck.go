@@ -35,6 +35,24 @@ const (
 	releaseURL    = "https://github.com/1broseidon/cymbal/releases/latest"
 )
 
+// Source describes where an updatecheck Status came from.
+type Source string
+
+const (
+	SourceNone  Source = "none"
+	SourceCache Source = "cache"
+	SourceLive  Source = "live"
+)
+
+type cacheFreshness uint8
+
+const (
+	cacheMissing cacheFreshness = iota
+	cacheFresh
+	cacheStaleBackoff
+	cacheStaleRetryable
+)
+
 type Options struct {
 	CurrentVersion string
 	AllowNetwork   bool
@@ -49,7 +67,7 @@ type Status struct {
 	InstallType   InstallType `json:"install_type,omitempty"`
 	Command       string      `json:"command,omitempty"`
 	ReleaseURL    string      `json:"release_url,omitempty"`
-	Source        string      `json:"source,omitempty"`
+	Source        Source      `json:"source,omitempty"`
 }
 
 type cacheState struct {
@@ -84,6 +102,19 @@ func Disabled() bool {
 	return v == "1" || v == "true" || v == "yes" || v == "on"
 }
 
+func classifyCache(state cacheState, hasCache bool, now time.Time) cacheFreshness {
+	if !hasCache {
+		return cacheMissing
+	}
+	if !isCacheStale(state, now) {
+		return cacheFresh
+	}
+	if stuckInFailureBackoff(state, now) {
+		return cacheStaleBackoff
+	}
+	return cacheStaleRetryable
+}
+
 func GetStatus(ctx context.Context, opts Options) (Status, error) { //nolint:contextcheck // tolerate nil ctx from callers
 	if ctx == nil {
 		ctx = context.Background()
@@ -93,31 +124,37 @@ func GetStatus(ctx context.Context, opts Options) (Status, error) { //nolint:con
 		InstallType: installType,
 		Command:     installCmd,
 		ReleaseURL:  releaseURL,
-		Source:      "none",
+		Source:      SourceNone,
 	}
 	if !isVersionCheckable(opts.CurrentVersion) {
 		return status, nil
 	}
 
+	now := nowFn()
 	state, err := loadState()
 	hasCache := err == nil && state.SchemaVersion == schemaVersion
-	if hasCache {
+	switch classifyCache(state, hasCache, now) {
+	case cacheFresh:
 		status = statusFromState(state, opts.CurrentVersion, installType, installCmd)
-		status.CacheStale = isCacheStale(state, nowFn())
-		if !status.CacheStale {
-			status.Source = "cache"
+		status.CacheStale = false
+		status.Source = SourceCache
+		return status, nil
+	case cacheStaleBackoff:
+		status = statusFromState(state, opts.CurrentVersion, installType, installCmd)
+		status.CacheStale = true
+		status.Source = SourceCache
+		return status, nil
+	case cacheStaleRetryable:
+		if !opts.AllowNetwork {
+			status = statusFromState(state, opts.CurrentVersion, installType, installCmd)
+			status.CacheStale = true
+			status.Source = SourceCache
 			return status, nil
 		}
-		if !opts.AllowNetwork || stuckInFailureBackoff(state, nowFn()) {
-			status.Source = "cache"
+	case cacheMissing:
+		if !opts.AllowNetwork {
 			return status, nil
 		}
-	} else if !opts.AllowNetwork {
-		return status, nil
-	}
-
-	if !opts.AllowNetwork {
-		return status, nil
 	}
 
 	if opts.Timeout > 0 {
@@ -133,7 +170,7 @@ func GetStatus(ctx context.Context, opts Options) (Status, error) { //nolint:con
 			_ = saveState(state)
 			status = statusFromState(state, opts.CurrentVersion, installType, installCmd)
 			status.CacheStale = true
-			status.Source = "cache"
+			status.Source = SourceCache
 			return status, fetchErr
 		}
 		return status, fetchErr
@@ -152,11 +189,12 @@ func GetStatus(ctx context.Context, opts Options) (Status, error) { //nolint:con
 		state.LastNotifiedAt = old.LastNotifiedAt
 		state.LastNotifiedVer = old.LastNotifiedVer
 	}
-	if saveErr := saveState(state); saveErr != nil {
-		return statusFromState(state, opts.CurrentVersion, installType, installCmd), saveErr
-	}
 	status = statusFromState(state, opts.CurrentVersion, installType, installCmd)
-	status.Source = "live"
+	status.CacheStale = false
+	status.Source = SourceLive
+	if saveErr := saveState(state); saveErr != nil {
+		return status, saveErr
+	}
 	return status, nil
 }
 
@@ -265,7 +303,7 @@ func statusFromState(state cacheState, currentVersion string, installType Instal
 		InstallType:   effectiveInstallType,
 		Command:       installCmd,
 		ReleaseURL:    state.ReleaseURL,
-		Source:        "cache",
+		Source:        SourceCache,
 	}
 	if status.ReleaseURL == "" {
 		status.ReleaseURL = releaseURL

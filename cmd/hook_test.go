@@ -1586,3 +1586,38 @@ func withTestWorkingDir(t *testing.T, dir string) {
 		}
 	})
 }
+
+func TestInspectOpenCodeManagedFileStatesAndAbsentUninstall(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+
+	absentPath := filepath.Join(dir, "absent.js")
+	if got, err := inspectOpenCodeManagedFile(absentPath); err != nil || got != managedFileAbsent {
+		t.Fatalf("absent file: got (%v, %v), want (managedFileAbsent, nil)", got, err)
+	}
+
+	ownedPath := filepath.Join(dir, "owned.js")
+	if err := os.WriteFile(ownedPath, []byte(opencodePluginContents()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := inspectOpenCodeManagedFile(ownedPath); err != nil || got != managedFileOwned {
+		t.Fatalf("owned file: got (%v, %v), want (managedFileOwned, nil)", got, err)
+	}
+
+	foreignPath := filepath.Join(dir, "foreign.js")
+	if err := os.WriteFile(foreignPath, []byte("// user plugin\nexport default {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := inspectOpenCodeManagedFile(foreignPath); err != nil || got != managedFileForeign {
+		t.Fatalf("foreign file: got (%v, %v), want (managedFileForeign, nil)", got, err)
+	}
+
+	_, summary, err := uninstallOpenCode("project", true)
+	if err != nil {
+		t.Fatalf("uninstallOpenCode on absent plugin failed: %v", err)
+	}
+	if summary != "no managed OpenCode plugin to remove" {
+		t.Fatalf("absent uninstall summary = %q, want %q", summary, "no managed OpenCode plugin to remove")
+	}
+}

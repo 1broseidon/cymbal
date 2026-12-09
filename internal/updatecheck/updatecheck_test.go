@@ -619,3 +619,89 @@ func stubUpdateCheckEnv(t *testing.T) func() {
 		_ = os.Unsetenv("CYMBAL_DOCKER_IMAGE")
 	}
 }
+
+func TestClassifyCacheTransitions(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		hasCache bool
+		state    cacheState
+		want     cacheFreshness
+	}{
+		{
+			name:     "missing cache",
+			hasCache: false,
+			want:     cacheMissing,
+		},
+		{
+			name:     "fresh cache within TTL",
+			hasCache: true,
+			state:    cacheState{SchemaVersion: schemaVersion, LastCheckedAt: now.Add(-time.Hour)},
+			want:     cacheFresh,
+		},
+		{
+			name:     "stale cache with recent failure stays in backoff",
+			hasCache: true,
+			state: cacheState{
+				SchemaVersion:     schemaVersion,
+				LastCheckedAt:     now.Add(-(checkTTL + 10*time.Minute)),
+				LastCheckFailedAt: now.Add(-time.Hour),
+			},
+			want: cacheStaleBackoff,
+		},
+		{
+			name:     "stale cache past failure cap becomes retryable",
+			hasCache: true,
+			state: cacheState{
+				SchemaVersion:     schemaVersion,
+				LastCheckedAt:     now.Add(-(checkTTL + failedRetryTT)),
+				LastCheckFailedAt: now.Add(-time.Hour),
+			},
+			want: cacheStaleRetryable,
+		},
+		{
+			name:     "stale cache with no recent failure is retryable",
+			hasCache: true,
+			state:    cacheState{SchemaVersion: schemaVersion, LastCheckedAt: now.Add(-(checkTTL + time.Minute))},
+			want:     cacheStaleRetryable,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyCache(tc.state, tc.hasCache, now); got != tc.want {
+				t.Fatalf("classifyCache() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGetStatusSaveErrorPreservesLiveSource(t *testing.T) {
+	reset := stubUpdateCheckEnv(t)
+	defer reset()
+
+	// Point cacheDirFn at a regular file so saveState fails after a live fetch.
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cacheDirFn = func() (string, error) { return blocker, nil }
+	releaseFetch = func(ctx context.Context) (releaseInfo, error) {
+		return releaseInfo{Version: "v0.99.0", URL: releaseURL}, nil
+	}
+
+	status, err := GetStatus(context.Background(), Options{CurrentVersion: "v0.18.0", AllowNetwork: true})
+	if err == nil {
+		t.Fatal("expected saveState error when cache dir is a file")
+	}
+	if status.Source != SourceLive {
+		t.Fatalf("status.Source = %q, want %q after live fetch", status.Source, SourceLive)
+	}
+	if status.CacheStale {
+		t.Fatalf("status.CacheStale = true, want false after live fetch")
+	}
+	if !status.Available || status.LatestVersion != "v0.99.0" {
+		t.Fatalf("unexpected status after live fetch: %+v", status)
+	}
+}

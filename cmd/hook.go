@@ -1335,11 +1335,37 @@ func opencodePluginContents() string {
 	return renderOpenCodePlugin(opencodeHookMarker, currentVersion())
 }
 
+type managedFileState uint8
+
+const (
+	managedFileAbsent managedFileState = iota
+	managedFileOwned
+	managedFileForeign
+)
+
+func inspectOpenCodeManagedFile(path string) (managedFileState, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return managedFileAbsent, nil
+		}
+		return managedFileAbsent, err
+	}
+	if strings.HasPrefix(string(data), opencodeManagedHeaderPrefix) {
+		return managedFileOwned, nil
+	}
+	return managedFileForeign, nil
+}
+
 func writeManagedFile(path, content string) error {
-	if managed, err := openCodeManagedFileState(path); err != nil {
+	state, err := inspectOpenCodeManagedFile(path)
+	if err != nil {
 		return err
-	} else if !managed {
+	}
+	switch state {
+	case managedFileForeign:
 		return fmt.Errorf("refusing to overwrite non-cymbal OpenCode plugin at %s", path)
+	case managedFileAbsent, managedFileOwned:
 	}
 	if err := ensureSafeManagedTarget(path); err != nil {
 		return err
@@ -1366,16 +1392,18 @@ func installOpenCode(scope string, dryRun bool) (string, string, error) {
 	if len(conflicts) > 0 {
 		return path, "", fmt.Errorf("cymbal-managed OpenCode plugin already exists at %s; uninstall it before installing %s scope", conflicts[0], scope)
 	}
-	managed, err := openCodeManagedFileState(path)
+	state, err := inspectOpenCodeManagedFile(path)
 	if err != nil {
 		return path, "", err
 	}
 	content := opencodePluginContents()
 	if dryRun {
-		if !managed {
+		switch state {
+		case managedFileForeign:
 			return path, "", fmt.Errorf("would refuse to overwrite non-cymbal OpenCode plugin at %s", path)
+		case managedFileAbsent, managedFileOwned:
+			return path, content, nil
 		}
-		return path, content, nil
 	}
 	if err := writeManagedFile(path, content); err != nil {
 		return path, "", err
@@ -1412,11 +1440,11 @@ func opencodeManagedInstallConflicts(scope, targetPath string) ([]string, error)
 			continue
 		}
 		seen[clean] = true
-		managed, err := opencodeManagedFileExists(candidate)
+		state, err := inspectOpenCodeManagedFile(candidate)
 		if err != nil {
 			return nil, err
 		}
-		if managed {
+		if state == managedFileOwned {
 			conflicts = append(conflicts, candidate)
 		}
 	}
@@ -1428,45 +1456,24 @@ func uninstallOpenCode(scope string, dryRun bool) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	managed, err := openCodeManagedFileState(path)
+	state, err := inspectOpenCodeManagedFile(path)
 	if err != nil {
 		return path, "", err
 	}
-	if dryRun {
-		if !managed {
-			return path, "leave non-cymbal OpenCode plugin untouched", nil
+	switch state {
+	case managedFileForeign:
+		return path, "leave non-cymbal OpenCode plugin untouched", nil
+	case managedFileAbsent:
+		return path, "no managed OpenCode plugin to remove", nil
+	case managedFileOwned:
+		if !dryRun {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return path, "", err
+			}
 		}
 		return path, "remove managed OpenCode plugin", nil
 	}
-	if !managed {
-		return path, "leave non-cymbal OpenCode plugin untouched", nil
-	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return path, "", err
-	}
-	return path, "remove managed OpenCode plugin", nil
-}
-
-func openCodeManagedFileState(path string) (bool, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return true, nil
-		}
-		return false, err
-	}
-	return strings.HasPrefix(string(data), opencodeManagedHeaderPrefix), nil
-}
-
-func opencodeManagedFileExists(path string) (bool, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, err
-	}
-	return strings.HasPrefix(string(data), opencodeManagedHeaderPrefix), nil
+	return path, "no managed OpenCode plugin to remove", nil
 }
 
 func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
