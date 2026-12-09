@@ -299,6 +299,7 @@ func summarizeGroundTruth(checks []GroundTruthCheck) GroundTruthSummary {
 			if check.Passed {
 				graphPassed++
 			}
+		default:
 		}
 	}
 

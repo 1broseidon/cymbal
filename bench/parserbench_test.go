@@ -27,7 +27,7 @@ func collectFiles(dir, ext string, limit int) []string {
 	var files []string
 	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // skip unreadable paths in benchmark corpus
 		}
 		if filepath.Ext(path) == ext {
 			files = append(files, path)

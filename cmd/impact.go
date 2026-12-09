@@ -140,7 +140,7 @@ Examples:
 				if r.Depth != d {
 					continue
 				}
-				ref := r.sourceSnippet.refLine(r.RelPath, r.Line)
+				ref := r.refLine(r.RelPath, r.Line)
 				if len(names) > 1 {
 					if hits := sourceMap[impactKey(r.ImpactResult)]; len(hits) > 0 {
 						ref.text = fmt.Sprintf("%s  [%s]", ref.text, strings.Join(hits, ","))

@@ -35,7 +35,7 @@ test-coverage:
 		$$(go list ./... | grep -vx -e '$(MODULE)' -e '$(MODULE)/bench')
 
 lint:
-	go vet ./...
+	CGO_CFLAGS="$(CGO_CFLAGS)" golangci-lint run
 
 deadcode:
 	CGO_CFLAGS="$(CGO_CFLAGS)" go run golang.org/x/tools/cmd/deadcode@v0.53.0 -test ./...

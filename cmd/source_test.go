@@ -49,8 +49,8 @@ func TestEnrichedRefsShareTextAndJSONContext(t *testing.T) {
 	refs := []index.RefResult{{File: path, RelPath: "calls.go", Line: 2}, {File: path, RelPath: "calls.go", Line: 4}}
 	enriched := enrichRefs(refs, 1)
 	lines, groups := dedupRefLines([]refLine{
-		enriched[0].sourceSnippet.refLine("calls.go", 2),
-		enriched[1].sourceSnippet.refLine("calls.go", 4),
+		enriched[0].refLine("calls.go", 2),
+		enriched[1].refLine("calls.go", 4),
 	})
 	want := []string{"calls.go (2 sites):", "    before", "  > \tTarget()", "    after"}
 	if groups != 1 || !reflect.DeepEqual(lines, want) {

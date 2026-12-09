@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -102,7 +103,8 @@ func runDiff(dbPath, name, base string, stat, jsonOut bool) error {
 	out, err := exec.Command("git", "-C", repoRoot, "diff", "--no-ext-diff", base, "--", relPath).Output()
 	if err != nil {
 		// git diff exits 1 when there are differences; check for real errors.
-		if exitErr, ok := err.(*exec.ExitError); ok && len(exitErr.Stderr) > 0 {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
 			return fmt.Errorf("git diff: %s", strings.TrimSpace(string(exitErr.Stderr)))
 		}
 	}
@@ -147,7 +149,8 @@ func runDiff(dbPath, name, base string, stat, jsonOut bool) error {
 func runDiffStat(repoRoot, relPath, base string, sym index.SymbolResult, jsonOut bool) error {
 	out, err := exec.Command("git", "-C", repoRoot, "diff", "--no-ext-diff", "--stat", base, "--", relPath).Output()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok && len(exitErr.Stderr) > 0 {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
 			return fmt.Errorf("git diff --stat: %s", strings.TrimSpace(string(exitErr.Stderr)))
 		}
 	}

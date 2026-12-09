@@ -114,19 +114,29 @@ func OpenStore(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("initializing schema: %w", err)
 	}
 
-	// Migrations: add columns for existing databases (silently ignored if present).
-	db.Exec("ALTER TABLE files ADD COLUMN mtime DATETIME")
-	db.Exec("ALTER TABLE files ADD COLUMN mtime_ns INTEGER")
-	db.Exec("ALTER TABLE files ADD COLUMN size INTEGER")
-	db.Exec("ALTER TABLE refs ADD COLUMN kind TEXT NOT NULL DEFAULT 'use'")
-	db.Exec("ALTER TABLE symbols ADD COLUMN body_hash TEXT NOT NULL DEFAULT ''")
+	// Migrations: add columns for existing databases (ignore duplicate column only).
+	for _, stmt := range []string{
+		"ALTER TABLE files ADD COLUMN mtime DATETIME",
+		"ALTER TABLE files ADD COLUMN mtime_ns INTEGER",
+		"ALTER TABLE files ADD COLUMN size INTEGER",
+		"ALTER TABLE refs ADD COLUMN kind TEXT NOT NULL DEFAULT 'use'",
+		"ALTER TABLE symbols ADD COLUMN body_hash TEXT NOT NULL DEFAULT ''",
+	} {
+		if _, err := db.Exec(stmt); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+			db.Close()
+			return nil, fmt.Errorf("migrating schema (%s): %w", stmt, err)
+		}
+	}
 	// Create kind index *after* the ALTER so existing databases don't fail the
 	// initial schema CREATE INDEX on a column that doesn't exist yet.
-	db.Exec("CREATE INDEX IF NOT EXISTS idx_refs_kind ON refs(kind)")
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_refs_kind ON refs(kind)"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("creating idx_refs_kind: %w", err)
+	}
 
-	db.Exec("PRAGMA cache_size = -64000")
-	db.Exec("PRAGMA mmap_size = 268435456")
-	db.Exec("PRAGMA temp_store = MEMORY")
+	_, _ = db.Exec("PRAGMA cache_size = -64000")
+	_, _ = db.Exec("PRAGMA mmap_size = 268435456")
+	_, _ = db.Exec("PRAGMA temp_store = MEMORY")
 	tightenStorePermissions(dbPath)
 
 	return &Store{db: db}, nil
@@ -364,7 +374,9 @@ func HashBytes(data []byte) string {
 // UpsertFile stores file info and returns the file ID. Clears old data via cascade.
 func (s *Store) UpsertFile(filePath, relPath, lang, hash string, mtime time.Time, size int64) (int64, error) {
 	now := time.Now()
-	s.db.Exec("DELETE FROM files WHERE path = ?", filePath)
+	if _, err := s.db.Exec("DELETE FROM files WHERE path = ?", filePath); err != nil {
+		return 0, err
+	}
 
 	res, err := s.db.Exec(
 		"INSERT INTO files (path, rel_path, language, hash, indexed_at, mtime_ns, size) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -501,7 +513,9 @@ func (s *Store) InsertFileAll(filePath, relPath, lang, hash string, mtime time.T
 // InsertFileAllTx inserts a file and all its data within an existing transaction.
 func (s *Store) InsertFileAllTx(tx *sql.Tx, filePath, relPath, lang, hash string, mtime time.Time, size int64, syms []symbols.Symbol, imports []symbols.Import, refs []symbols.Ref) error {
 	now := time.Now()
-	tx.Exec("DELETE FROM files WHERE path = ?", filePath)
+	if _, err := tx.Exec("DELETE FROM files WHERE path = ?", filePath); err != nil {
+		return err
+	}
 
 	res, err := tx.Exec(
 		"INSERT INTO files (path, rel_path, language, hash, indexed_at, mtime_ns, size) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -716,8 +730,8 @@ func (s *Store) Structure(limit int) (*StructureResult, error) {
 		Languages: make(map[string]int),
 	}
 
-	s.db.QueryRow("SELECT COUNT(*) FROM files").Scan(&result.Files)
-	s.db.QueryRow("SELECT COUNT(*) FROM symbols s JOIN files f ON s.file_id = f.id").Scan(&result.Symbols)
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM files").Scan(&result.Files)
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM symbols s JOIN files f ON s.file_id = f.id").Scan(&result.Symbols)
 
 	// Languages
 	langRows, err := s.db.Query("SELECT language, COUNT(*) FROM files GROUP BY language ORDER BY COUNT(*) DESC")
@@ -726,8 +740,9 @@ func (s *Store) Structure(limit int) (*StructureResult, error) {
 		for langRows.Next() {
 			var lang string
 			var cnt int
-			langRows.Scan(&lang, &cnt)
-			result.Languages[lang] = cnt
+			if err := langRows.Scan(&lang, &cnt); err == nil {
+				result.Languages[lang] = cnt
+			}
 		}
 	}
 
@@ -764,10 +779,11 @@ func (s *Store) Structure(limit int) (*StructureResult, error) {
 		defer refRows.Close()
 		for refRows.Next() {
 			var rs RankedSymbol
-			refRows.Scan(&rs.Name, &rs.Count,
+			if err := refRows.Scan(&rs.Name, &rs.Count,
 				&rs.Kind, &rs.File, &rs.RelPath, &rs.StartLine, &rs.EndLine,
-				&rs.Parent, &rs.Depth, &rs.Signature, &rs.Language, &rs.BodyHash)
-			result.TopByRefs = append(result.TopByRefs, rs)
+				&rs.Parent, &rs.Depth, &rs.Signature, &rs.Language, &rs.BodyHash); err == nil {
+				result.TopByRefs = append(result.TopByRefs, rs)
+			}
 		}
 	}
 
@@ -787,8 +803,9 @@ func (s *Store) Structure(limit int) (*StructureResult, error) {
 		defer impRows.Close()
 		for impRows.Next() {
 			var rf RankedFile
-			impRows.Scan(&rf.RelPath, &rf.Language, &rf.Count)
-			result.TopByImportFan = append(result.TopByImportFan, rf)
+			if err := impRows.Scan(&rf.RelPath, &rf.Language, &rf.Count); err == nil {
+				result.TopByImportFan = append(result.TopByImportFan, rf)
+			}
 		}
 	}
 
@@ -815,8 +832,9 @@ func (s *Store) Structure(limit int) (*StructureResult, error) {
 		defer pkgRows.Close()
 		for pkgRows.Next() {
 			var rp RankedPackage
-			pkgRows.Scan(&rp.Path, &rp.Symbols, &rp.Files)
-			result.TopPackages = append(result.TopPackages, rp)
+			if err := pkgRows.Scan(&rp.Path, &rp.Symbols, &rp.Files); err == nil {
+				result.TopPackages = append(result.TopPackages, rp)
+			}
 		}
 	}
 
@@ -1060,8 +1078,8 @@ func (s *Store) RepoStats() (*RepoStatsResult, error) {
 		Languages: make(map[string]int),
 	}
 
-	s.db.QueryRow("SELECT COUNT(*) FROM files").Scan(&result.FileCount)
-	s.db.QueryRow("SELECT COUNT(*) FROM symbols s JOIN files f ON s.file_id = f.id").Scan(&result.SymbolCount)
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM files").Scan(&result.FileCount)
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM symbols s JOIN files f ON s.file_id = f.id").Scan(&result.SymbolCount)
 
 	rows, err := s.db.Query("SELECT language, COUNT(*) FROM files GROUP BY language ORDER BY COUNT(*) DESC")
 	if err != nil {

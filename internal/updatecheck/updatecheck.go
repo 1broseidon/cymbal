@@ -84,7 +84,7 @@ func Disabled() bool {
 	return v == "1" || v == "true" || v == "yes" || v == "on"
 }
 
-func GetStatus(ctx context.Context, opts Options) (Status, error) {
+func GetStatus(ctx context.Context, opts Options) (Status, error) { //nolint:contextcheck // tolerate nil ctx from callers
 	if ctx == nil {
 		ctx = context.Background()
 	}

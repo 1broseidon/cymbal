@@ -30,7 +30,7 @@ func prepareUpdateNotice(cmd *cobra.Command) error {
 		Timeout:        400 * time.Millisecond,
 	})
 	if err != nil || !status.Available || !updatecheck.ShouldNotify(status) {
-		return nil
+		return nil //nolint:nilerr // passive update check never fails a CLI command
 	}
 	baseCtx := cmd.Context()
 	if baseCtx == nil {
@@ -54,7 +54,7 @@ func emitUpdateNotice(cmd *cobra.Command) {
 	if msg == "" {
 		return
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), msg)
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), msg)
 	_ = updatecheck.MarkNotified(status)
 }
 

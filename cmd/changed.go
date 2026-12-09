@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -89,7 +90,8 @@ when truncated. Operates only on the current worktree.`,
 			// git diff (without --exit-code) only fails on real errors, so any
 			// failure must surface rather than proceed on empty output as a
 			// false "no changed symbols".
-			if exitErr, ok := err.(*exec.ExitError); ok && len(exitErr.Stderr) > 0 {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
 				return fmt.Errorf("git diff: %s", strings.TrimSpace(string(exitErr.Stderr)))
 			}
 			return fmt.Errorf("git diff: %w", err)

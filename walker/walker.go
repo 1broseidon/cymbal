@@ -296,7 +296,7 @@ func isTreeSitterGeneratedFile(rel, base string) bool {
 	if !strings.Contains(rel, "/src/") {
 		return false
 	}
-	if !(strings.Contains(rel, "tree-sitter") || strings.Contains(rel, "/tsgrammars/") || strings.HasPrefix(rel, "internal/tsgrammars/")) {
+	if !strings.Contains(rel, "tree-sitter") && !strings.Contains(rel, "/tsgrammars/") && !strings.HasPrefix(rel, "internal/tsgrammars/") {
 		return false
 	}
 	if base == "parser.c" {
@@ -348,7 +348,7 @@ func buildTreeRecursive(node *TreeNode, dirPath string, depth, maxDepth int) err
 
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // skip unreadable subdirectories in tree output
 	}
 
 	for _, e := range entries {
@@ -367,7 +367,7 @@ func buildTreeRecursive(node *TreeNode, dirPath string, depth, maxDepth int) err
 		}
 
 		if e.IsDir() {
-			buildTreeRecursive(child, child.Path, depth+1, maxDepth)
+			_ = buildTreeRecursive(child, child.Path, depth+1, maxDepth)
 		}
 
 		node.Children = append(node.Children, child)
@@ -381,7 +381,7 @@ func PrintTree(w io.Writer, node *TreeNode, prefix string) {
 		return
 	}
 
-	io.WriteString(w, node.Name+"\n")
+	_, _ = io.WriteString(w, node.Name+"\n")
 
 	for i, child := range node.Children {
 		isLast := i == len(node.Children)-1
@@ -392,7 +392,7 @@ func PrintTree(w io.Writer, node *TreeNode, prefix string) {
 			childPrefix = "    "
 		}
 
-		io.WriteString(w, prefix+connector)
+		_, _ = io.WriteString(w, prefix+connector)
 		PrintTree(w, child, prefix+childPrefix)
 	}
 }

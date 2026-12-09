@@ -83,7 +83,7 @@ Index exclusions and --lang/--path/--exclude apply before --limit.`,
 				if entry.IsCurrent {
 					return err
 				}
-				fmt.Fprintf(cmd.ErrOrStderr(), "cymbal: skipping worktree %s — query error: %v\n", entry.Label(), err)
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "cymbal: skipping worktree %s — query error: %v\n", entry.Label(), err)
 				continue
 			}
 			label := entry.Label()
@@ -105,7 +105,7 @@ Index exclusions and --lang/--path/--exclude apply before --limit.`,
 			}
 		}
 		for _, query := range missing {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s: no results found\n", query)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s: no results found\n", query)
 		}
 		query := strings.Join(queries, " ")
 		if len(results) == 0 {

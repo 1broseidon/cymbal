@@ -111,7 +111,7 @@ func refsSymbol(dbPath, name string, limit, ctx int, jsonOut bool, includes, exc
 
 	var refs []refLine
 	for _, r := range enriched {
-		refs = append(refs, r.sourceSnippet.refLine(r.RelPath, r.Line))
+		refs = append(refs, r.refLine(r.RelPath, r.Line))
 	}
 	lines, groups := dedupRefLines(refs)
 

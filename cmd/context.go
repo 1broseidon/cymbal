@@ -67,7 +67,7 @@ Examples:
 			if len(result.Callers) > 0 {
 				var refs []refLine
 				for _, r := range enrichRefs(result.Callers, 0) {
-					refs = append(refs, r.sourceSnippet.refLine(r.RelPath, r.Line))
+					refs = append(refs, r.refLine(r.RelPath, r.Line))
 				}
 				lines, _ := dedupRefLines(refs)
 				fmt.Fprintf(&content, "\n# Callers (%d)\n", len(lines))

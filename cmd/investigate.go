@@ -154,7 +154,7 @@ func investigateOnePrint(dbPath, name, worktreeLabel string, scope index.Resolve
 	if len(result.Refs) > 0 {
 		var refs []refLine
 		for _, r := range enrichRefs(result.Refs, 0) {
-			refs = append(refs, r.sourceSnippet.refLine(r.RelPath, r.Line))
+			refs = append(refs, r.refLine(r.RelPath, r.Line))
 		}
 		lines, _ := dedupRefLines(refs)
 		label := "References"

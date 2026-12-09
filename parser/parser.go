@@ -318,9 +318,7 @@ func (e *symbolExtractor) walk(node *sitter.Node, parent string, depth int) {
 	// Check for inheritance / protocol conformance / interface implementation.
 	// These are emitted as refs with Kind=RefKindImplements so `cymbal impls`
 	// and impact-style queries can find them without polluting `trace`.
-	for _, ref := range e.extractImplements(node) {
-		e.refs = append(e.refs, ref)
-	}
+	e.refs = append(e.refs, e.extractImplements(node)...)
 
 	sym, isSymbol := e.nodeToSymbol(node, parent, depth)
 	if isSymbol {
@@ -1336,17 +1334,8 @@ func (e *symbolExtractor) classifyHCL(nodeType string, node *sitter.Node) (strin
 		return "", nil
 	}
 	typeName := blockType.Utf8Text(e.src)
-	// Check if block has any string labels after the type identifier.
-	hasLabels := false
-	for i := 1; i < int(node.ChildCount()); i++ {
-		child := node.Child(uint(i))
-		if child.Kind() == "string_lit" {
-			hasLabels = true
-			break
-		} else {
-			break
-		}
-	}
+	// Check if block has a string label immediately after the type identifier.
+	hasLabels := node.ChildCount() > 1 && node.Child(1).Kind() == "string_lit"
 	switch typeName {
 	case "resource", "variable", "output", "data", "module", "provider":
 		if hasLabels {

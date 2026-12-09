@@ -129,12 +129,12 @@ type WorktreeInfo struct {
 // federation possible," not a hard failure.
 func RepoCommonDir(repoRoot string) (string, error) {
 	if _, err := exec.LookPath("git"); err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // git unavailable means no federation, not an error
 	}
 	cmd := exec.Command("git", "-C", repoRoot, "rev-parse", "--git-common-dir")
 	out, err := cmd.Output()
 	if err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // non-git repo means no federation, not an error
 	}
 	raw := strings.TrimSpace(string(out))
 	if raw == "" {
@@ -163,7 +163,7 @@ func EnumerateWorktrees(commonDir string) ([]WorktreeInfo, error) {
 		return nil, nil
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // git unavailable means no worktrees, not an error
 	}
 	cmd := exec.Command("git", "-C", commonDir, "worktree", "list", "--porcelain")
 	out, err := cmd.Output()
@@ -298,13 +298,13 @@ func flushBatch(store *Store, batch []parseResult, indexed, found, writeErrs *at
 			pr.entry.Language, "", pr.entry.ModTime, pr.entry.Size,
 			pr.result.Symbols, pr.result.Imports, pr.result.Refs)
 		if err != nil {
-			tx.Exec("ROLLBACK TO " + sp)
+			_, _ = tx.Exec("ROLLBACK TO " + sp)
 			writeErrs.Add(1)
 			continue
 		}
 
 		if _, err := tx.Exec("RELEASE " + sp); err != nil {
-			tx.Exec("ROLLBACK TO " + sp)
+			_, _ = tx.Exec("ROLLBACK TO " + sp)
 			writeErrs.Add(1)
 			continue
 		}

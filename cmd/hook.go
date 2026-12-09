@@ -351,7 +351,7 @@ func looksLikeFilePath(a string) bool {
 		return false
 	}
 	for _, r := range ext {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
 			return false
 		}
 	}
@@ -672,10 +672,7 @@ func looksLikeCodeQuery(q string) bool {
 			meta++
 		}
 	}
-	if meta*2 > len(q) {
-		return false
-	}
-	return true
+	return meta*2 <= len(q)
 }
 
 // shQuoteIfNeeded wraps a string in single quotes when it contains shell
@@ -712,7 +709,7 @@ func readNudgeInput(args []string) (nudgeInput, error) {
 	// Avoid blocking on stdin when there's nothing to read (e.g. TTY).
 	stat, serr := os.Stdin.Stat()
 	if serr != nil || (stat.Mode()&os.ModeCharDevice) != 0 {
-		return nudgeInput{}, nil
+		return nudgeInput{}, nil //nolint:nilerr // unreadable or TTY stdin yields empty input
 	}
 	data, rerr := io.ReadAll(os.Stdin)
 	if rerr != nil {
@@ -810,7 +807,7 @@ func emitNudge(stdout, stderr io.Writer, format string, fields []string, s Sugge
 		enc.SetIndent("", "  ")
 		return enc.Encode(out)
 	case "text":
-		fmt.Fprintln(stderr, msg)
+		_, _ = fmt.Fprintln(stderr, msg)
 		return nil
 	case "json":
 		out := map[string]any{
@@ -896,7 +893,7 @@ func emitRemindWithUpdate(w io.Writer, format, updateMode string) error {
 	message = updatecheck.AugmentReminder(message, status)
 	switch format {
 	case "", "text":
-		fmt.Fprintln(w, message)
+		_, _ = fmt.Fprintln(w, message)
 		return nil
 	case "json":
 		out := map[string]any{"systemMessage": message}
@@ -1019,10 +1016,10 @@ func runHookInstall(cmd *cobra.Command, agent string, uninstall bool) error {
 		return err
 	}
 	if dryRun {
-		fmt.Fprintf(cmd.OutOrStdout(), "[dry-run] would update %s\n---\n%s\n", target, summary)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "[dry-run] would update %s\n---\n%s\n", target, summary)
 		return nil
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "cymbal hooks %s for %s (%s scope) → %s\n", verb, agent, scope, target)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "cymbal hooks %s for %s (%s scope) → %s\n", verb, agent, scope, target)
 	return nil
 }
 
@@ -1044,7 +1041,7 @@ func lookupHookAdapter(name string) (hookAdapter, error) {
 	}
 	return hookAdapter{}, fmt.Errorf("unknown agent %q (supported: claude-code, opencode). "+
 		"For other agents see HOOKS.md — 'cymbal hook nudge' and "+
-		"'cymbal hook remind' can be wired by hand into any agent's hook point.", name)
+		"'cymbal hook remind' can be wired by hand into any agent's hook point", name)
 }
 
 // ── Claude Code adapter ──

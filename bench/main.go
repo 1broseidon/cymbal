@@ -414,7 +414,7 @@ func defineTools(cymbalBin string) []Tool {
 				},
 			},
 			Cleanup: func(dir string) {
-				os.Remove(cymbalDBPath(dir))
+				_ = os.Remove(cymbalDBPath(dir))
 			},
 		},
 		{
@@ -474,7 +474,7 @@ func runBench(tool Tool, op Op, repoDir, symbol string, iters int, before ...pre
 		}
 		cmd := tool.Ops[op](repoDir, symbol)
 		cmd.Dir = repoDir
-		cmd.Run()
+		_ = cmd.Run()
 	}
 
 	for i := 0; i < iters; i++ {
@@ -486,7 +486,7 @@ func runBench(tool Tool, op Op, repoDir, symbol string, iters int, before ...pre
 		d, out, err := timeCmd(cmd)
 		// rg exits 1 on "no matches", which is a valid result for ripgrep's
 		// imitation of impls and for OpSearch/OpRefs. Don't warn on those.
-		if err != nil && op != OpSearch && op != OpRefs && !(tool.Name == "ripgrep" && op == OpImpls) {
+		if err != nil && op != OpSearch && op != OpRefs && (tool.Name != "ripgrep" || op != OpImpls) {
 			fmt.Fprintf(os.Stderr, "  WARN: %s %s %s %s: %v\n", tool.Name, op, r.Repo, symbol, err)
 		}
 		r.Timings = append(r.Timings, d)
@@ -748,19 +748,19 @@ func benchFreshness(cymbalBin string, repos []Repo, corpusDir string) []Freshnes
 		// Ensure indexed first
 		cmd := exec.Command(cymbalBin, "index", ".", "--force")
 		cmd.Dir = dir
-		cmd.Run()
+		_ = cmd.Run()
 
 		// Scenario 1: hot (nothing changed)
 		for i := 0; i < warmup; i++ {
 			c := exec.Command(cymbalBin, "search", sym)
 			c.Dir = dir
-			c.Run()
+			_ = c.Run()
 		}
 		d := medianOf(func() time.Duration {
 			c := exec.Command(cymbalBin, "search", sym)
 			c.Dir = dir
 			start := time.Now()
-			c.Run()
+			_ = c.Run()
 			return time.Since(start)
 		}, 5)
 		results = append(results, FreshnessResult{Repo: repo.Name, Scenario: "hot (no changes)", Latency: d, FilesHit: 0})
@@ -772,7 +772,7 @@ func benchFreshness(cymbalBin string, repos []Repo, corpusDir string) []Freshnes
 			d = singleTimed(func() {
 				c := exec.Command(cymbalBin, "search", sym)
 				c.Dir = dir
-				c.Run()
+				_ = c.Run()
 			})
 			results = append(results, FreshnessResult{Repo: repo.Name, Scenario: "1 file touched", Latency: d, FilesHit: 1})
 		}
@@ -785,7 +785,7 @@ func benchFreshness(cymbalBin string, repos []Repo, corpusDir string) []Freshnes
 			d = singleTimed(func() {
 				c := exec.Command(cymbalBin, "search", sym)
 				c.Dir = dir
-				c.Run()
+				_ = c.Run()
 			})
 			results = append(results, FreshnessResult{Repo: repo.Name, Scenario: "5 files touched", Latency: d, FilesHit: 5})
 		}
@@ -794,15 +794,15 @@ func benchFreshness(cymbalBin string, repos []Repo, corpusDir string) []Freshnes
 		if len(files) >= 1 {
 			// Create a temp file, index it, then delete
 			tmpFile := filepath.Join(dir, "_bench_tmp_delete_test.go")
-			os.WriteFile(tmpFile, []byte("package main\nfunc BenchDeleteTest() {}\n"), 0644)
+			_ = os.WriteFile(tmpFile, []byte("package main\nfunc BenchDeleteTest() {}\n"), 0644)
 			c := exec.Command(cymbalBin, "index", ".")
 			c.Dir = dir
-			c.Run()
-			os.Remove(tmpFile)
+			_ = c.Run()
+			_ = os.Remove(tmpFile)
 			d = singleTimed(func() {
 				c := exec.Command(cymbalBin, "search", sym)
 				c.Dir = dir
-				c.Run()
+				_ = c.Run()
 			})
 			results = append(results, FreshnessResult{Repo: repo.Name, Scenario: "1 file deleted (prune)", Latency: d, FilesHit: 1})
 		}
@@ -812,9 +812,9 @@ func benchFreshness(cymbalBin string, repos []Repo, corpusDir string) []Freshnes
 
 func findSourceFiles(dir string, n int) []string {
 	var files []string
-	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
-			return nil
+			return nil //nolint:nilerr // skip unreadable paths in benchmark scan
 		}
 		ext := filepath.Ext(path)
 		switch ext {
@@ -831,7 +831,7 @@ func findSourceFiles(dir string, n int) []string {
 
 func touch(path string) {
 	now := time.Now()
-	os.Chtimes(path, now, now)
+	_ = os.Chtimes(path, now, now)
 }
 
 func medianOf(fn func() time.Duration, n int) time.Duration {

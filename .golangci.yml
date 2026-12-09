@@ -1,0 +1,136 @@
+version: "2"
+
+formatters:
+  enable:
+    - gofmt
+
+linters:
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errcheck
+    - errorlint
+    - exhaustive
+    - gocyclo
+    - govet
+    - ineffassign
+    - nilerr
+    - staticcheck
+    - unused
+
+  settings:
+    depguard:
+      rules:
+        leaf-packages:
+          files:
+            - "**/symbols/*.go"
+            - "**/internal/pathmatch/*.go"
+            - "**/internal/updatecheck/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/cymbal
+              desc: "leaf packages must not import other cymbal packages"
+        lang-boundary:
+          files:
+            - "**/lang/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/cymbal/cmd
+              desc: "lang must not import CLI layer"
+            - pkg: github.com/1broseidon/cymbal/index
+              desc: "lang must not import index"
+            - pkg: github.com/1broseidon/cymbal/parser
+              desc: "lang must not import parser"
+            - pkg: github.com/1broseidon/cymbal/walker
+              desc: "lang must not import walker"
+            - pkg: github.com/1broseidon/cymbal/symbols
+              desc: "lang must not import symbols"
+            - pkg: github.com/1broseidon/cymbal/internal/pathmatch
+              desc: "lang must not import pathmatch"
+            - pkg: github.com/1broseidon/cymbal/internal/updatecheck
+              desc: "lang must not import updatecheck"
+            - pkg: github.com/1broseidon/cymbal/bench
+              desc: "lang must not import bench"
+        parser-boundary:
+          files:
+            - "**/parser/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/cymbal/cmd
+              desc: "parser must not import CLI layer"
+            - pkg: github.com/1broseidon/cymbal/index
+              desc: "parser must not import index"
+            - pkg: github.com/1broseidon/cymbal/walker
+              desc: "parser must not import walker"
+            - pkg: github.com/1broseidon/cymbal/internal/pathmatch
+              desc: "parser must not import pathmatch"
+            - pkg: github.com/1broseidon/cymbal/internal/updatecheck
+              desc: "parser must not import updatecheck"
+            - pkg: github.com/1broseidon/cymbal/bench
+              desc: "parser must not import bench"
+        walker-boundary:
+          files:
+            - "**/walker/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/cymbal/cmd
+              desc: "walker must not import CLI layer"
+            - pkg: github.com/1broseidon/cymbal/index
+              desc: "walker must not import index"
+            - pkg: github.com/1broseidon/cymbal/parser
+              desc: "walker must not import parser"
+            - pkg: github.com/1broseidon/cymbal/symbols
+              desc: "walker must not import symbols"
+            - pkg: github.com/1broseidon/cymbal/internal/updatecheck
+              desc: "walker must not import updatecheck"
+            - pkg: github.com/1broseidon/cymbal/bench
+              desc: "walker must not import bench"
+        index-boundary:
+          files:
+            - "**/index/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/cymbal/cmd
+              desc: "index must not import CLI layer"
+            - pkg: github.com/1broseidon/cymbal/internal/updatecheck
+              desc: "index must not import updatecheck"
+            - pkg: github.com/1broseidon/cymbal/bench
+              desc: "index must not import bench"
+        bench-boundary:
+          files:
+            - "**/bench/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/cymbal/cmd
+              desc: "bench must not import CLI layer"
+        no-testing-in-prod:
+          files:
+            - "$all"
+            - "!**/*_test.go"
+          deny:
+            - pkg: testing
+              desc: "production code must not import testing"
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Stmt).Close
+        - (*database/sql.Tx).Rollback
+        - (*github.com/1broseidon/cymbal/index.Store).Close
+    exhaustive:
+      default-signifies-exhaustive: true
+    gocyclo:
+      min-complexity: 38
+
+  exclusions:
+    paths:
+      - internal/tsgrammars
+      - vendor
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gocyclo
