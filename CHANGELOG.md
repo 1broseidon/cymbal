@@ -8,6 +8,14 @@ published verbatim on the GitHub release.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-09
+
+**cymbal is on winget.** Install on Windows with `winget install 1broseidon.cymbal` and upgrade with `winget upgrade 1broseidon.cymbal` ([microsoft/winget-pkgs#449575](https://github.com/microsoft/winget-pkgs/pull/449575)). Tagged releases now open winget update PRs automatically.
+
+**Built with Go 1.26.11.** Addresses `GO-2026-6859` in the Go standard library ([#106](https://github.com/1broseidon/cymbal/pull/106)). Building from source needs Go 1.26.11 or newer.
+
+**Tighter indexing and CLI edge cases.** SQLite schema migrations now surface real database errors instead of silently ignoring failures beyond already-applied columns, HCL block classification no longer breaks out after the first child, live update checks preserve `source: "live"` even when the cache file cannot be written, `cymbal hook install opencode --uninstall` distinguishes an absent plugin from a removed one, and the bundled `SKILL.md` description is shortened so agent UIs do not truncate it ([#105](https://github.com/1broseidon/cymbal/pull/105)).
+
 ## [0.18.0] - 2026-11-08
 
 **The OpenCode plugin works with OpenCode 2.x.** OpenCode 2.x dropped the 1.x plugin API, so the plugin `cymbal hook install opencode` wrote had no effect there: no reminder, no nudge. The installer now writes one plugin that serves both: OpenCode 1.x runs it as before, and 2.x adds cymbal's reminder to the system prompt before each model request and nudges code searches run through its shell tool. On 2.x, Grep and Glob calls are not nudged, because 2.x tool hooks can only change a tool's input. The path, the user and project scopes, and uninstall are unchanged, and the same file keeps working when you move between OpenCode majors. An existing install is not updated by itself: run `cymbal hook install opencode` again (with `--scope project` if that is where it lives) to replace it. Thanks to @albert118 for the 2.x port ([#94](https://github.com/1broseidon/cymbal/pull/94)).

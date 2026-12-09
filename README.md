@@ -68,7 +68,13 @@ yay -S cymbal
 Without an AUR helper, build the package from
 [aur.archlinux.org/packages/cymbal](https://aur.archlinux.org/packages/cymbal).
 
-**Windows** (PowerShell):
+**Windows** (winget):
+
+```powershell
+winget install 1broseidon.cymbal
+```
+
+Or via **PowerShell** script:
 
 ```powershell
 irm https://raw.githubusercontent.com/1broseidon/cymbal/main/install.ps1 | iex
@@ -128,6 +134,7 @@ never self-updates by default.
 
 - Homebrew: `brew upgrade cymbal`
 - Arch Linux (AUR): update with your AUR helper, for example `yay -Syu cymbal`
+- Windows (winget): `winget upgrade 1broseidon.cymbal`
 - Windows PowerShell: `irm https://raw.githubusercontent.com/1broseidon/cymbal/main/install.ps1 | iex`
 - Docker: `docker pull ghcr.io/1broseidon/cymbal:latest` (or the tagged image cymbal suggests)
 - Go: `CGO_CFLAGS="-DSQLITE_ENABLE_FTS5" go install github.com/1broseidon/cymbal@latest`
@@ -136,7 +143,7 @@ never self-updates by default.
 Environment overrides:
 
 - `CYMBAL_NO_UPDATE_NOTIFIER=1` disables passive update notices
-- `CYMBAL_INSTALL_METHOD=homebrew|powershell|docker|go|manual` overrides install detection
+- `CYMBAL_INSTALL_METHOD=homebrew|winget|powershell|docker|go|manual` overrides install detection
 - `CYMBAL_UPDATE_COMMAND="..."` overrides the suggested update command
 
 ## Quick Start
