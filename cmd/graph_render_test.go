@@ -104,9 +104,11 @@ func TestSelectGraphFormatFromVerbHonorsGraphFormatAndJSON(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.Flags().String("graph-format", "", "")
 	cmd.Flags().Bool("json", false, "")
-	if got := selectGraphFormatFromVerb(cmd); got != index.GraphFormatJSON {
-		t.Fatalf("expected non-tty default json in tests, got %q", got)
-	}
+	captureStdout(t, func() {
+		if got := selectGraphFormatFromVerb(cmd); got != index.GraphFormatJSON {
+			t.Fatalf("expected non-tty default json when stdout is piped, got %q", got)
+		}
+	})
 	_ = cmd.Flags().Set("json", "true")
 	if got := selectGraphFormatFromVerb(cmd); got != index.GraphFormatJSON {
 		t.Fatalf("expected --json to force json, got %q", got)
