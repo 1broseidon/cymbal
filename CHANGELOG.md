@@ -8,6 +8,8 @@ published verbatim on the GitHub release.
 
 ## [Unreleased]
 
+**Queries work inside indexed non-git workspaces.** When run outside a Git repository, query commands now walk up from the working directory to find the nearest indexed parent instead of falling back to an empty database and failing ([#107](https://github.com/1broseidon/cymbal/issues/107)). Queries in unindexed non-git directories and missing `--db` paths also fail cleanly without creating empty database files on disk.
+
 ## [0.18.1] - 2026-12-09
 
 **cymbal is on winget.** Install on Windows with `winget install 1broseidon.cymbal` and upgrade with `winget upgrade 1broseidon.cymbal` ([microsoft/winget-pkgs#449575](https://github.com/microsoft/winget-pkgs/pull/449575)). Tagged releases now open winget update PRs automatically.

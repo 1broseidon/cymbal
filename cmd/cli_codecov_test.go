@@ -697,16 +697,15 @@ func TestCodecovCLIRootDiffVersionUpdateRegressions(t *testing.T) {
 	})
 	withWorkingDir(t, t.TempDir(), func() {
 		_, stderr, _ := captureProcessOutput(t, func() error {
-			if got := getDBPath(commandWithDB("")); got == "" {
-				t.Fatal("fallback DB path should not be empty")
+			if got := getDBPath(commandWithDB("")); got != "" {
+				t.Fatalf("unindexed non-git getDBPath = %q, want empty", got)
 			}
 			return nil
 		})
-		requireOutputContains(t, stderr, "not inside a git repository")
+		if stderr != "" {
+			t.Fatalf("unindexed non-git getDBPath wrote unexpected stderr: %q", stderr)
+		}
 	})
-	if got := fallbackDBPath(); got == "" || !strings.HasSuffix(got, "index.db") {
-		t.Fatalf("fallbackDBPath returned %q", got)
-	}
 
 	mainPath := filepath.Join(repo, "main.go")
 	src, err := os.ReadFile(mainPath)

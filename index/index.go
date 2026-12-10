@@ -561,15 +561,23 @@ func EnsureFresh(dbPath string) int {
 // An uninitialized database is indexed from the current working directory's git root.
 // The returned count includes successfully refreshed files even on partial failure.
 func EnsureFreshWithError(dbPath string) (int, error) {
-	store, err := OpenStore(dbPath)
-	if err != nil {
-		return 0, err
-	}
-	repoRoot, rootErr := store.GetMeta("repo_root")
-	opts, optsErr := loadIndexOptions(store)
-	closeErr := store.Close()
-	if err := errors.Join(rootErr, optsErr, closeErr); err != nil {
-		return 0, err
+	var (
+		repoRoot string
+		opts     Options
+	)
+	// Check existence before OpenStore so a missing DB outside a git repo fails without creating a file.
+	if _, statErr := os.Stat(dbPath); !errors.Is(statErr, os.ErrNotExist) {
+		store, err := OpenStore(dbPath)
+		if err != nil {
+			return 0, err
+		}
+		var rootErr, optsErr error
+		repoRoot, rootErr = store.GetMeta("repo_root")
+		opts, optsErr = loadIndexOptions(store)
+		closeErr := store.Close()
+		if err := errors.Join(rootErr, optsErr, closeErr); err != nil {
+			return 0, err
+		}
 	}
 	if repoRoot == "" {
 		repoRoot = autoDetectRoot()
