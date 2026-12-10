@@ -234,13 +234,8 @@ func findIndexedAncestorDB(dir string) string {
 		return ""
 	}
 	for {
-		if dbPath, err := index.RepoDBPath(d); err == nil {
-			// Stat before opening: RepoRootFromDB goes through OpenStore, which creates missing files.
-			if info, err := os.Stat(dbPath); err == nil && !info.IsDir() {
-				if index.RepoRootFromDB(dbPath) != "" {
-					return dbPath
-				}
-			}
+		if dbPath, err := index.RepoDBPath(d); err == nil && index.RepoRootFromDB(dbPath) != "" {
+			return dbPath
 		}
 		parent := filepath.Dir(d)
 		if parent == d {

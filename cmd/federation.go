@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"os"
 	"path/filepath"
 
 	"github.com/1broseidon/cymbal/index"
@@ -50,12 +49,9 @@ func pickDBForFilePath(plan DBPlan, filePath string) (string, string) {
 			return e.Path, e.Label()
 		}
 	}
-	// Path is outside the federation set — route by repo root only when that
-	// repo is already indexed, so show never creates an empty DB on disk.
+	// Path is outside the federation set entirely — route by repo root.
 	if dbPath, dbErr := index.RepoDBPath(root); dbErr == nil {
-		if info, statErr := os.Stat(dbPath); statErr == nil && !info.IsDir() {
-			return dbPath, ""
-		}
+		return dbPath, ""
 	}
 	return plan.Primary, ""
 }

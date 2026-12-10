@@ -380,3 +380,35 @@ func TestNonGitWorkspaceViaSymlink(t *testing.T) {
 		requireOutputContains(t, out, "PlainFn")
 	})
 }
+
+func TestShowFileInUnindexedExternalRepoPreservesReadWithoutCreatingDB(t *testing.T) {
+	defer index.CloseAll()
+	cacheDir := t.TempDir()
+	t.Setenv("CYMBAL_CACHE_DIR", cacheDir)
+	t.Setenv("CYMBAL_DB", "")
+
+	repoA := filepath.Join(t.TempDir(), "repo-a")
+	repoB := filepath.Join(t.TempDir(), "repo-b")
+	writeFile(t, repoA, "a.go", "package a\nfunc A() {}\n")
+	writeFile(t, repoB, "b.go", "package b\nfunc ExternalB() {}\n")
+	for _, dir := range []string{repoA, repoB} {
+		runGit(t, dir, "init")
+		runGit(t, dir, "add", ".")
+		runGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "init")
+	}
+	runIndexOnPath(t, repoA)
+
+	withWorkingDir(t, repoA, func() {
+		out, _, err := captureProcessOutput(t, func() error {
+			return showCmd.RunE(newShowTestCommand(""), []string{filepath.Join(repoB, "b.go")})
+		})
+		if err != nil {
+			t.Fatalf("show external unindexed repo file: %v", err)
+		}
+		requireOutputContains(t, out, "ExternalB")
+	})
+
+	if dbs := countIndexDBs(t, cacheDir); len(dbs) != 1 {
+		t.Fatalf("expected only repoA DB in cache, got %d: %v", len(dbs), dbs)
+	}
+}
