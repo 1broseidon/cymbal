@@ -8,7 +8,15 @@ published verbatim on the GitHub release.
 
 ## [Unreleased]
 
-**Queries work inside indexed non-git workspaces.** When run outside a Git repository, query commands now walk up from the working directory to find the nearest indexed parent instead of falling back to an empty database and failing ([#107](https://github.com/1broseidon/cymbal/issues/107)). Queries in unindexed non-git directories and missing `--db` paths also fail cleanly without creating empty database files on disk.
+## [0.19.0] - 2026-12-10
+
+**`cymbal affected-tests` selects ranked, explainable tests for a change.** Run it against the working tree, `--staged`, `--base <ref>`, explicit file paths, or `--stdin`, with `--json` for the versioned result schema and `--quiet` for bare paths (which also suppresses passive update notices). Each selected test comes with dependency evidence and a `high`, `medium`, or `low` confidence rating alongside structured limitations and fallback advice. Selection is advisory rather than proof that other tests are safe to skip: `status: complete` requires a clean static scan, symbol evidence reaching a test for every analyzed live changed definition, no changed constants or variables (which report `untracked_value_reads`), and validated languages (Go, JavaScript, TypeScript, TSX, and Python); otherwise results are `partial` or `unavailable` and recommend the full suite. Thanks to @gandazgul ([#103](https://github.com/1broseidon/cymbal/pull/103)).
+
+**JS/TS static re-exports are indexed.** `export ... from` statements are now recorded as imports so barrel files participate in importer and affected-test traversal. The first refresh after upgrading reparses every file once, with a one-line note on stderr, and only marks the format upgrade complete after a full run with no parse or write errors.
+
+**Queries work inside indexed non-git workspaces.** When run inside an indexed directory outside Git (or any of its subdirectories), query commands now walk up to the nearest indexed parent instead of falling back to an empty database and failing ([#107](https://github.com/1broseidon/cymbal/issues/107), [#108](https://github.com/1broseidon/cymbal/pull/108)). Git sub-repositories inside an indexed workspace still resolve to their own repo index, and unindexed non-git directories, missing `--db` paths, and `show` reads against unindexed external repos no longer create empty database files on disk.
+
+**For library users,** `index.FindAffectedTests` (with `DefaultAffectedTestsOptions`, `AffectedTestsInput`, `AffectedTestsOptions`, and `AffectedTestsResult`) exposes ranked affected-test selection directly without invoking Git, and `index.RepoRootFromDB` now checks that the database file exists before opening it.
 
 ## [0.18.1] - 2026-12-09
 
