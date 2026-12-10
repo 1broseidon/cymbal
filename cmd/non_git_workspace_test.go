@@ -13,7 +13,6 @@ import (
 
 func newNonGitWorkspaceFixture(t *testing.T) (cacheDir, ws, plainDir, deepDir, subDir, wsDB string) {
 	t.Helper()
-	t.Cleanup(index.CloseAll)
 
 	cacheDir = t.TempDir()
 	t.Setenv("CYMBAL_CACHE_DIR", cacheDir)
@@ -119,6 +118,7 @@ func newLsAllFlagsTestCommand(dbPath string) *cobra.Command {
 }
 
 func TestNonGitWorkspaceQueriesAndSingleDB(t *testing.T) {
+	defer index.CloseAll()
 	cacheDir, ws, _, deepDir, _, _ := newNonGitWorkspaceFixture(t)
 
 	const noIndexNeedle = "no index for this directory"
@@ -240,7 +240,7 @@ func TestNonGitWorkspaceQueriesAndSingleDB(t *testing.T) {
 }
 
 func TestUnindexedNonGitDirectoryErrorsWithoutCreatingDB(t *testing.T) {
-	t.Cleanup(index.CloseAll)
+	defer index.CloseAll()
 	cacheDir := t.TempDir()
 	t.Setenv("CYMBAL_CACHE_DIR", cacheDir)
 	t.Setenv("CYMBAL_DB", "")
@@ -266,6 +266,7 @@ func TestUnindexedNonGitDirectoryErrorsWithoutCreatingDB(t *testing.T) {
 }
 
 func TestNonGitWorkspaceNearestIndexedAncestorWins(t *testing.T) {
+	defer index.CloseAll()
 	_, _, plainDir, deepDir, _, _ := newNonGitWorkspaceFixture(t)
 
 	runIndexOnPath(t, plainDir)
@@ -289,6 +290,7 @@ func TestNonGitWorkspaceNearestIndexedAncestorWins(t *testing.T) {
 }
 
 func TestNonGitWorkspaceGitSubRepoWins(t *testing.T) {
+	defer index.CloseAll()
 	_, _, _, _, subDir, wsDB := newNonGitWorkspaceFixture(t)
 
 	subDB, err := index.RepoDBPath(subDir)
@@ -314,6 +316,7 @@ func TestNonGitWorkspaceGitSubRepoWins(t *testing.T) {
 }
 
 func TestExplicitDBFlagFromNonGitAndGitDirs(t *testing.T) {
+	defer index.CloseAll()
 	_, _, _, _, subDir, wsDB := newNonGitWorkspaceFixture(t)
 	unrelatedNonGit := t.TempDir()
 
@@ -359,6 +362,7 @@ func TestExplicitDBFlagFromNonGitAndGitDirs(t *testing.T) {
 }
 
 func TestNonGitWorkspaceViaSymlink(t *testing.T) {
+	defer index.CloseAll()
 	_, ws, _, _, _, _ := newNonGitWorkspaceFixture(t)
 
 	linkPath := filepath.Join(t.TempDir(), "ws-link")
