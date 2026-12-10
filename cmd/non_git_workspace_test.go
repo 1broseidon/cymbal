@@ -387,8 +387,9 @@ func TestShowFileInUnindexedExternalRepoPreservesReadWithoutCreatingDB(t *testin
 	t.Setenv("CYMBAL_CACHE_DIR", cacheDir)
 	t.Setenv("CYMBAL_DB", "")
 
-	repoA := filepath.Join(t.TempDir(), "repo-a")
-	repoB := filepath.Join(t.TempDir(), "repo-b")
+	base := t.TempDir()
+	repoA := filepath.Join(base, "repo-a")
+	repoB := filepath.Join(base, "repo-b")
 	writeFile(t, repoA, "a.go", "package a\nfunc A() {}\n")
 	writeFile(t, repoB, "b.go", "package b\nfunc ExternalB() {}\n")
 	for _, dir := range []string{repoA, repoB} {
@@ -400,7 +401,7 @@ func TestShowFileInUnindexedExternalRepoPreservesReadWithoutCreatingDB(t *testin
 
 	withWorkingDir(t, repoA, func() {
 		out, _, err := captureProcessOutput(t, func() error {
-			return showCmd.RunE(newShowTestCommand(""), []string{filepath.Join(repoB, "b.go")})
+			return showCmd.RunE(newShowTestCommand(""), []string{"../repo-b/b.go"})
 		})
 		if err != nil {
 			t.Fatalf("show external unindexed repo file: %v", err)
