@@ -198,7 +198,8 @@ func pathsEqual(a, b string) bool {
 	return canon(a) == canon(b)
 }
 
-// getDBPath returns the database path. Priority: --db flag > CYMBAL_DB env > auto per-repo.
+// getDBPath returns the database path. Priority: --db flag > CYMBAL_DB env >
+// git root > nearest indexed ancestor > "".
 func getDBPath(cmd *cobra.Command) string {
 	if p, _ := cmd.Flags().GetString("db"); p != "" {
 		return p
@@ -209,32 +210,39 @@ func getDBPath(cmd *cobra.Command) string {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: cannot determine working directory: %v\n", err)
-		return fallbackDBPath()
+		return ""
 	}
-	root, err := index.FindGitRoot(cwd)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: not inside a git repository — results may be empty.\n")
-		fmt.Fprintf(os.Stderr, "  Run 'cymbal index <path>' to index a specific directory.\n")
-		return fallbackDBPath()
+	if root, err := index.FindGitRoot(cwd); err == nil {
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			return ""
+		}
+		dbPath, err := index.RepoDBPath(abs)
+		if err != nil {
+			return ""
+		}
+		return dbPath
 	}
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		return fallbackDBPath()
-	}
-	dbPath, err := index.RepoDBPath(abs)
-	if err != nil {
-		return fallbackDBPath()
-	}
-	return dbPath
+	return findIndexedAncestorDB(cwd)
 }
 
-func fallbackDBPath() string {
-	dbPath, err := index.RepoDBPath("_fallback")
-	if err != nil {
-		// Last resort: temp directory, never a relative path in the project.
-		return filepath.Join(os.TempDir(), "cymbal", "cymbal.db")
+// findIndexedAncestorDB walks up from the canonicalized dir to the filesystem
+// root and returns the first existing, initialized index DB.
+func findIndexedAncestorDB(dir string) string {
+	d := canonicalForCompare(dir)
+	if d == "" {
+		return ""
 	}
-	return dbPath
+	for {
+		if dbPath, err := index.RepoDBPath(d); err == nil && index.RepoRootFromDB(dbPath) != "" {
+			return dbPath
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return ""
+		}
+		d = parent
+	}
 }
 
 func getJSONFlag(cmd *cobra.Command) bool {
@@ -245,6 +253,9 @@ func getJSONFlag(cmd *cobra.Command) bool {
 // ensureFresh verifies the index against the current working tree before queries.
 // A refresh failure is an operational error, not a successful unchanged index.
 func ensureFresh(dbPath string) error {
+	if dbPath == "" {
+		return fmt.Errorf("no index for this directory: not inside a git repository and no parent directory is indexed; run 'cymbal index <path>'")
+	}
 	_, err := index.EnsureFreshWithError(dbPath)
 	if err != nil {
 		return fmt.Errorf("refreshing index: %w", err)

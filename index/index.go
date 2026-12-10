@@ -561,15 +561,23 @@ func EnsureFresh(dbPath string) int {
 // An uninitialized database is indexed from the current working directory's git root.
 // The returned count includes successfully refreshed files even on partial failure.
 func EnsureFreshWithError(dbPath string) (int, error) {
-	store, err := OpenStore(dbPath)
-	if err != nil {
-		return 0, err
-	}
-	repoRoot, rootErr := store.GetMeta("repo_root")
-	opts, optsErr := loadIndexOptions(store)
-	closeErr := store.Close()
-	if err := errors.Join(rootErr, optsErr, closeErr); err != nil {
-		return 0, err
+	var (
+		repoRoot string
+		opts     Options
+	)
+	// Check existence before OpenStore so a missing DB outside a git repo fails without creating a file.
+	if _, statErr := os.Stat(dbPath); !errors.Is(statErr, os.ErrNotExist) {
+		store, err := OpenStore(dbPath)
+		if err != nil {
+			return 0, err
+		}
+		var rootErr, optsErr error
+		repoRoot, rootErr = store.GetMeta("repo_root")
+		opts, optsErr = loadIndexOptions(store)
+		closeErr := store.Close()
+		if err := errors.Join(rootErr, optsErr, closeErr); err != nil {
+			return 0, err
+		}
 	}
 	if repoRoot == "" {
 		repoRoot = autoDetectRoot()
@@ -1265,8 +1273,15 @@ func SearchSymbolsFlex(dbPath, name string, limit int) ([]SymbolResult, error) {
 }
 
 // SymbolsByName finds symbols by exact name (for show command).
-// RepoRootFromDB returns the repo root stored in the DB, or "" on failure.
+// RepoRootFromDB returns the repo root stored in an existing DB, or "" on failure.
+// Stat first so probing an unindexed path never creates an empty SQLite file.
 func RepoRootFromDB(dbPath string) string {
+	if dbPath == "" {
+		return ""
+	}
+	if info, err := os.Stat(dbPath); err != nil || info.IsDir() {
+		return ""
+	}
 	store, err := openCached(dbPath)
 	if err != nil {
 		return ""
