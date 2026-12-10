@@ -1,6 +1,11 @@
 # Benchmark corpus — pinned refs for reproducibility.
 # Run: go run ./bench setup   (clones repos into bench/.corpus/)
 # Run: go run ./bench run     (executes benchmarks)
+#
+# affected_tests: each case applies one exact edit (find must match once), runs
+# `cymbal affected-tests --json` on the unstaged diff, then restores the file.
+# known_tests really cover the edit: if one is not selected, status must not be
+# complete. must_select is an optional recall floor.
 
 repos:
   - name: gin
@@ -10,6 +15,21 @@ repos:
     tier: simple
     complexity: low
     tags: [web, common-names, request-context]
+    affected_tests:
+      # TestFilterFlags in utils_test.go calls filterFlags directly.
+      - name: filter_flags_direct_test
+        file: "utils.go"
+        find: "func filterFlags(content string) string {\n"
+        replace: "func filterFlags(content string) string {\n\t// bench edit\n"
+        known_tests: ["utils_test.go"]
+        must_select: ["utils_test.go"]
+      # Only context_test.go calls CreateTestContextOnly; no colocated test or import gap.
+      - name: create_test_context_only_complete
+        file: "test_helpers.go"
+        find: "\tc = r.allocateContext(r.maxParams)\n\tc.reset()\n\tc.writermem.reset(w)\n"
+        replace: "\tc = r.allocateContext(r.maxParams) // bench edit\n\tc.reset()\n\tc.writermem.reset(w)\n"
+        known_tests: ["context_test.go"]
+        must_select: ["context_test.go"]
     symbols:
       - name: New
         file_contains: "gin.go"
@@ -356,6 +376,14 @@ repos:
     tier: medium
     complexity: medium
     tags: [framework, decorators, classes, large-surface-area]
+    affected_tests:
+      # test_jsonable_encoder.py encodes Decimal values through decimal_encoder.
+      - name: decimal_encoder_import_test
+        file: "fastapi/encoders.py"
+        find: "        return int(dec_value)\n"
+        replace: "        return int(dec_value)  # bench edit\n"
+        known_tests: ["tests/test_jsonable_encoder.py"]
+        must_select: ["tests/test_jsonable_encoder.py"]
     symbols:
       - name: FastAPI
         file_contains: "applications.py"
@@ -455,6 +483,21 @@ repos:
     tier: medium
     complexity: medium
     tags: [typescript, monorepo, server, overlapping-symbols]
+    affected_tests:
+      # utils.spec.ts calls posToNumber directly.
+      - name: pos_to_number_direct_test
+        file: "packages/vite/src/node/utils.ts"
+        find: "  const { line, column } = pos\n"
+        replace: "  const { line, column } = pos // bench edit\n"
+        known_tests: ["packages/vite/src/node/__tests__/utils.spec.ts"]
+        must_select: ["packages/vite/src/node/__tests__/utils.spec.ts"]
+      # Only this playground spec calls getBgColor; it imports it through the ~utils alias.
+      - name: get_bg_color_complete
+        file: "playground/test-utils.ts"
+        find: "  return el.evaluate((el) => getComputedStyle(el as Element).backgroundColor)\n"
+        replace: "  return el.evaluate((el) => getComputedStyle(el as Element).backgroundColor) // bench edit\n"
+        known_tests: ["playground/css/__tests__/postcss-plugins-different-dir/css-postcss-plugins-different-dir.spec.ts"]
+        must_select: ["playground/css/__tests__/postcss-plugins-different-dir/css-postcss-plugins-different-dir.spec.ts"]
     symbols:
       - name: createServer
         file_contains: "server/index.ts"
@@ -577,6 +620,19 @@ repos:
     tier: medium
     complexity: medium
     tags: [rust, impl-blocks, builder-pattern]
+    affected_tests:
+      # The edit is inside an inline #[test]; the file is its own test.
+      - name: searcher_inline_test_body
+        file: "crates/searcher/src/searcher/mod.rs"
+        find: "        let haystack: &[u8] = &[0xef, 0xbb, 0xbf, 0x66, 0x6f, 0x6f];\n"
+        replace: "        let haystack: &[u8] = &[0xef, 0xbb, 0xbf, 0x66, 0x6f, 0x6f]; // bench edit\n"
+        known_tests: ["crates/searcher/src/searcher/mod.rs"]
+      # The inline #[cfg(test)] module calls replace_bytes; no separate test file exists.
+      - name: line_buffer_inline_tests
+        file: "crates/searcher/src/line_buffer.rs"
+        find: "    let first_pos = bytes.find_byte(src)?;\n"
+        replace: "    let first_pos = bytes.find_byte(src)?; // bench edit\n"
+        known_tests: ["crates/searcher/src/line_buffer.rs"]
     symbols:
       - name: Searcher
         file_contains: "mod.rs"
@@ -885,6 +941,13 @@ repos:
     tier: simple
     complexity: low
     tags: [c, parser, mixed-struct-function-names]
+    affected_tests:
+      # jq.test and man.test run sort/sort_by programs; they do not name C functions.
+      - name: jv_sort_data_tests
+        file: "src/jv_aux.c"
+        find: "  for (int i=0; i<n; i++) {\n    jv_free(entries[i].key);\n    ret = jv_array_set(ret, i, entries[i].object);\n"
+        replace: "  for (int i=0; i<n; i++) {\n    jv_free(entries[i].key); /* bench edit */\n    ret = jv_array_set(ret, i, entries[i].object);\n"
+        known_tests: ["tests/jq.test", "tests/man.test"]
     symbols:
       - name: jv_parse
         file_contains: "jv_parse.c"
@@ -1056,6 +1119,14 @@ repos:
     tier: simple
     complexity: low
     tags: [lua, neovim, plugin-manager, module-table-pattern]
+    affected_tests:
+      # util_spec.lua calls Util.merge directly.
+      - name: util_merge_spec
+        file: "lua/lazy/core/util.lua"
+        find: "function M.merge(...)\n  local ret = select(1, ...)\n"
+        replace: "function M.merge(...)\n  local ret = select(1, ...) -- bench edit\n"
+        known_tests: ["tests/core/util_spec.lua"]
+        must_select: ["tests/core/util_spec.lua"]
     symbols:
       # Unique Lua symbol in lazy.nvim — `function profile_require(...)`
       # in lua/lazy/init.lua. Chosen over the more common `setup` / `load`
@@ -1095,6 +1166,14 @@ repos:
     tier: simple
     complexity: low
     tags: [bash, shell, large-single-file, common-prefix]
+    affected_tests:
+      # The shell unit test calls nvm_version_greater by name.
+      - name: version_greater_unit_test
+        file: "nvm.sh"
+        find: "nvm_version_greater() {\n"
+        replace: "nvm_version_greater() {\n  # bench edit\n"
+        known_tests: ["test/fast/Unit tests/nvm_version_greater"]
+        must_select: ["test/fast/Unit tests/nvm_version_greater"]
     symbols:
       - name: nvm_version
         file_contains: "nvm.sh"
