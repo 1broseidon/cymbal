@@ -122,6 +122,10 @@ func runAffectedTests(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	return renderAffectedTests(result, jsonOut, quiet)
+}
+
+func renderAffectedTests(result *index.AffectedTestsResult, jsonOut, quiet bool) error {
 	if jsonOut {
 		return writeJSON(result)
 	}

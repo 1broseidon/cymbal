@@ -117,30 +117,9 @@ const affectedStatic = "Static name-based analysis cannot resolve every callback
 // Input diagnostics
 // from diff attribution can be passed independently through Limitations.
 func FindAffectedTests(dbPath string, input AffectedTestsInput, opts AffectedTestsOptions) (*AffectedTestsResult, error) {
-	if opts.Depth < 0 || opts.Limit < 0 || opts.MaxSymbols < 0 || opts.MaxEvidence < 0 {
-		return nil, fmt.Errorf("affected tests: bounds must not be negative")
-	}
-	if opts.Depth == 0 {
-		opts.Depth = 2
-	}
-	if opts.Depth > 5 {
-		opts.Depth = 5
-	}
-	if opts.Limit == 0 {
-		opts.Limit = 50
-	}
-	opts.ResolveScope = NormalizeScope(opts.ResolveScope)
-	opts.TestPaths = append([]string{}, opts.TestPaths...)
-	sort.Strings(opts.TestPaths)
-	precision := input.Precision
-	if precision == "" {
-		precision = "hunk"
-		if len(input.Files) > 0 {
-			precision = "file"
-		}
-	}
-	if precision != "hunk" && precision != "file" {
-		return nil, fmt.Errorf("affected tests: invalid precision %q", precision)
+	precision, opts, err := normalizeAffectedTestsArgs(input, opts)
+	if err != nil {
+		return nil, err
 	}
 	store, err := OpenStore(dbPath)
 	if err != nil {
@@ -155,125 +134,13 @@ func FindAffectedTests(dbPath string, input AffectedTestsInput, opts AffectedTes
 	for _, l := range input.Limitations {
 		a.limitation(l)
 	}
-	files := map[string]bool{}
-	seeds := map[string]AffectedTestSymbol{}
-	for _, f := range input.Files {
-		p, e := affectedPath(f)
-		if e != nil {
-			return nil, e
-		}
-		files[p] = true
-		if precision == "file" {
-			for _, s := range q.byFile[p] {
-				seeds[affectedKey(s)] = s
-			}
-		}
+	files, admitted, fileSeeds, err := a.collectSeeds(input, precision, opts.MaxSymbols)
+	if err != nil {
+		return nil, err
 	}
-	for _, s := range input.Symbols {
-		p, e := affectedPath(s.Path)
-		if e != nil {
-			return nil, e
-		}
-		s.Path = p
-		files[p] = true
-		if s.Name != "" {
-			s = q.completeSeed(s)
-			seeds[affectedKey(s)] = s
-		}
-	}
-	if precision == "file" && len(files) > 0 {
-		a.gap("file_precision", "Whole-file input cannot identify which definitions changed.", "", nil)
-	}
-	for _, p := range sortedKeys(files) {
-		lang, ok := q.files[p]
-		if !ok {
-			a.gap("missing_file", "Changed path is not in the live index.", p, nil)
-			continue
-		}
-		if !completenessLanguages[lang] {
-			a.gap("unvalidated_language", unvalidatedLanguageMessage, p, nil)
-		}
-	}
-	ordered := make([]AffectedTestSymbol, 0, len(seeds))
-	for _, s := range seeds {
-		ordered = append(ordered, s)
-	}
-	sort.Slice(ordered, func(i, j int) bool { return affectedKey(ordered[i]) < affectedKey(ordered[j]) })
-	admitted := ordered
-	if opts.MaxSymbols > 0 && len(admitted) > opts.MaxSymbols {
-		for _, s := range admitted[opts.MaxSymbols:] {
-			a.gap("seed_limit", "Seed bound skipped this definition.", s.Path, &s)
-		}
-		admitted = admitted[:opts.MaxSymbols]
-	}
-	fileSeeds := map[string][]AffectedTestSymbol{}
-	for _, s := range admitted {
-		fileSeeds[s.Path] = append(fileSeeds[s.Path], s)
-		// An empty seed language is covered by the indexed path language or by
-		// missing_file for an unindexed path.
-		if s.Language != "" && !completenessLanguages[s.Language] {
-			a.gap("unvalidated_language", unvalidatedLanguageMessage, s.Path, nil)
-		}
-	}
-	analyzed := false
-	productionPaths := []string{}
-	fallbackPaths := map[string]bool{}
-	// Process all changed tests and symbol relationships before spending the
-	// shared dependency budget on weaker file heuristics.
-	for _, p := range sortedKeys(files) {
-		_, exists := q.files[p]
-		if exists && a.classifier.Classify(p) == PathClassTest {
-			changedSeeds := fileSeeds[p]
-			if precision == "file" || len(changedSeeds) == 0 {
-				changedSeeds = []AffectedTestSymbol{{Path: p}}
-			}
-			for _, s := range changedSeeds {
-				a.add(p, AffectedTestsEvidence{Kind: "changed_test", Seed: s, Distance: intPointer(0), Steps: []AffectedTestsStep{symbolStep(s, false)}, Confidence: "high"})
-			}
-			analyzed = true
-			continue
-		}
-		productionPaths = append(productionPaths, p)
-		if len(fileSeeds[p]) == 0 {
-			a.gap("no_symbol_seed", "Changed content has no usable indexed symbol; file evidence is heuristic.", p, nil)
-			fallbackPaths[p] = true
-		}
-	}
-	for _, s := range admitted {
-		if a.classifier.Classify(s.Path) == PathClassTest {
-			if _, exists := q.files[s.Path]; exists {
-				continue
-			}
-		}
-		live := q.live(s)
-		if !live || s.Deleted {
-			code := "missing_live_seed"
-			if s.Deleted {
-				code = "deleted_seed"
-			}
-			a.gap(code, "Changed definition is absent or deleted; name matches cannot establish a live target.", s.Path, &s)
-		}
-		if live && !s.Deleted {
-			analyzed = true
-		}
-		symbolCandidate := false
-		if live || s.Deleted {
-			var e error
-			symbolCandidate, e = a.symbolWalk(s)
-			if e != nil {
-				return nil, e
-			}
-		}
-		if live && !s.Deleted && !symbolCandidate {
-			a.gap("no_test_evidence", "No test was reached through symbol evidence for this changed definition.", s.Path, &s)
-		}
-		// The index records calls, composite literals, and type uses, not reads
-		// of constants or variables. A matching reference can be another symbol
-		// with the same name, so it cannot show that the value's readers were found.
-		if live && !s.Deleted && (s.Kind == "constant" || s.Kind == "variable") {
-			a.gap("untracked_value_reads", "Reads of this changed constant or variable are not indexed; references cannot show which tests use it.", s.Path, &s)
-		}
-		fallbackPaths[s.Path] = fallbackPaths[s.Path] || !symbolCandidate
+	analyzed, productionPaths, fallbackPaths, err := a.analyzeSeeds(files, admitted, fileSeeds, precision)
+	if err != nil {
+		return nil, err
 	}
 	for _, gap := range input.Limitations {
 		if gap.Code == "outside_symbols" {
@@ -311,6 +178,163 @@ func FindAffectedTests(dbPath string, input AffectedTestsInput, opts AffectedTes
 	}
 	a.finish()
 	return a.result, nil
+}
+
+func normalizeAffectedTestsArgs(input AffectedTestsInput, opts AffectedTestsOptions) (string, AffectedTestsOptions, error) {
+	if opts.Depth < 0 || opts.Limit < 0 || opts.MaxSymbols < 0 || opts.MaxEvidence < 0 {
+		return "", opts, fmt.Errorf("affected tests: bounds must not be negative")
+	}
+	if opts.Depth == 0 {
+		opts.Depth = 2
+	}
+	if opts.Depth > 5 {
+		opts.Depth = 5
+	}
+	if opts.Limit == 0 {
+		opts.Limit = 50
+	}
+	opts.ResolveScope = NormalizeScope(opts.ResolveScope)
+	opts.TestPaths = append([]string{}, opts.TestPaths...)
+	sort.Strings(opts.TestPaths)
+	precision := input.Precision
+	if precision == "" {
+		precision = "hunk"
+		if len(input.Files) > 0 {
+			precision = "file"
+		}
+	}
+	if precision != "hunk" && precision != "file" {
+		return "", opts, fmt.Errorf("affected tests: invalid precision %q", precision)
+	}
+	return precision, opts, nil
+}
+
+func (a *affectedSelector) collectSeeds(input AffectedTestsInput, precision string, maxSymbols int) (map[string]bool, []AffectedTestSymbol, map[string][]AffectedTestSymbol, error) {
+	files := map[string]bool{}
+	seeds := map[string]AffectedTestSymbol{}
+	for _, f := range input.Files {
+		p, e := affectedPath(f)
+		if e != nil {
+			return nil, nil, nil, e
+		}
+		files[p] = true
+		if precision == "file" {
+			for _, s := range a.q.byFile[p] {
+				seeds[affectedKey(s)] = s
+			}
+		}
+	}
+	for _, s := range input.Symbols {
+		p, e := affectedPath(s.Path)
+		if e != nil {
+			return nil, nil, nil, e
+		}
+		s.Path = p
+		files[p] = true
+		if s.Name != "" {
+			s = a.q.completeSeed(s)
+			seeds[affectedKey(s)] = s
+		}
+	}
+	if precision == "file" && len(files) > 0 {
+		a.gap("file_precision", "Whole-file input cannot identify which definitions changed.", "", nil)
+	}
+	for _, p := range sortedKeys(files) {
+		lang, ok := a.q.files[p]
+		if !ok {
+			a.gap("missing_file", "Changed path is not in the live index.", p, nil)
+			continue
+		}
+		if !completenessLanguages[lang] {
+			a.gap("unvalidated_language", unvalidatedLanguageMessage, p, nil)
+		}
+	}
+	ordered := make([]AffectedTestSymbol, 0, len(seeds))
+	for _, s := range seeds {
+		ordered = append(ordered, s)
+	}
+	sort.Slice(ordered, func(i, j int) bool { return affectedKey(ordered[i]) < affectedKey(ordered[j]) })
+	admitted := ordered
+	if maxSymbols > 0 && len(admitted) > maxSymbols {
+		for _, s := range admitted[maxSymbols:] {
+			a.gap("seed_limit", "Seed bound skipped this definition.", s.Path, &s)
+		}
+		admitted = admitted[:maxSymbols]
+	}
+	fileSeeds := map[string][]AffectedTestSymbol{}
+	for _, s := range admitted {
+		fileSeeds[s.Path] = append(fileSeeds[s.Path], s)
+		// An empty seed language is covered by the indexed path language or by
+		// missing_file for an unindexed path.
+		if s.Language != "" && !completenessLanguages[s.Language] {
+			a.gap("unvalidated_language", unvalidatedLanguageMessage, s.Path, nil)
+		}
+	}
+	return files, admitted, fileSeeds, nil
+}
+
+func (a *affectedSelector) analyzeSeeds(files map[string]bool, admitted []AffectedTestSymbol, fileSeeds map[string][]AffectedTestSymbol, precision string) (bool, []string, map[string]bool, error) {
+	analyzed := false
+	productionPaths := []string{}
+	fallbackPaths := map[string]bool{}
+	// Process all changed tests and symbol relationships before spending the
+	// shared dependency budget on weaker file heuristics.
+	for _, p := range sortedKeys(files) {
+		_, exists := a.q.files[p]
+		if exists && a.classifier.Classify(p) == PathClassTest {
+			changedSeeds := fileSeeds[p]
+			if precision == "file" || len(changedSeeds) == 0 {
+				changedSeeds = []AffectedTestSymbol{{Path: p}}
+			}
+			for _, s := range changedSeeds {
+				a.add(p, AffectedTestsEvidence{Kind: "changed_test", Seed: s, Distance: intPointer(0), Steps: []AffectedTestsStep{symbolStep(s, false)}, Confidence: "high"})
+			}
+			analyzed = true
+			continue
+		}
+		productionPaths = append(productionPaths, p)
+		if len(fileSeeds[p]) == 0 {
+			a.gap("no_symbol_seed", "Changed content has no usable indexed symbol; file evidence is heuristic.", p, nil)
+			fallbackPaths[p] = true
+		}
+	}
+	for _, s := range admitted {
+		if a.classifier.Classify(s.Path) == PathClassTest {
+			if _, exists := a.q.files[s.Path]; exists {
+				continue
+			}
+		}
+		live := a.q.live(s)
+		if !live || s.Deleted {
+			code := "missing_live_seed"
+			if s.Deleted {
+				code = "deleted_seed"
+			}
+			a.gap(code, "Changed definition is absent or deleted; name matches cannot establish a live target.", s.Path, &s)
+		}
+		if live && !s.Deleted {
+			analyzed = true
+		}
+		symbolCandidate := false
+		if live || s.Deleted {
+			var e error
+			symbolCandidate, e = a.symbolWalk(s)
+			if e != nil {
+				return false, nil, nil, e
+			}
+		}
+		if live && !s.Deleted && !symbolCandidate {
+			a.gap("no_test_evidence", "No test was reached through symbol evidence for this changed definition.", s.Path, &s)
+		}
+		// The index records calls, composite literals, and type uses, not reads
+		// of constants or variables. A matching reference can be another symbol
+		// with the same name, so it cannot show that the value's readers were found.
+		if live && !s.Deleted && (s.Kind == "constant" || s.Kind == "variable") {
+			a.gap("untracked_value_reads", "Reads of this changed constant or variable are not indexed; references cannot show which tests use it.", s.Path, &s)
+		}
+		fallbackPaths[s.Path] = fallbackPaths[s.Path] || !symbolCandidate
+	}
+	return analyzed, productionPaths, fallbackPaths, nil
 }
 
 func affectedPath(p string) (string, error) {
