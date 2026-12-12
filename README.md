@@ -1,4 +1,4 @@
-# cymbal
+# <img src="site/public/favicon.svg" width="32" height="32" align="absmiddle" alt=""> cymbal
 
 [![GitHub Stars](https://img.shields.io/github/stars/1broseidon/cymbal?style=social)](https://github.com/1broseidon/cymbal/stargazers)
 [![Go Reference](https://pkg.go.dev/badge/github.com/1broseidon/cymbal.svg)](https://pkg.go.dev/github.com/1broseidon/cymbal)
