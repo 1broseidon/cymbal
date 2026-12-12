@@ -6,6 +6,7 @@ export default {
   repo: '1broseidon/cymbal',
   tagline: 'code navigation for coding agents',
   built: 'Built with tree-sitter and SQLite',
+  family: { label: 'chain.sh', href: 'https://chain.sh' },
   accent: {
     light: { accent: '#34558C', soft: '#E3E9F3' },
     dark: { accent: '#8AAEE0', soft: '#1A2436' },

@@ -1,1 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><path d="M98 40a42 42 0 1 0 0 48" fill="none" stroke-width="18" stroke-linecap="round"/><style>path{stroke:#000}@media (prefers-color-scheme:dark){path{stroke:#fff}}</style></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="currentColor">
+  <style>
+    :root { color: #34558C; }
+    @media (prefers-color-scheme: dark) { :root { color: #8AAEE0; } }
+  </style>
+  <path fill-rule="evenodd" transform="rotate(45 32 32)" d="
+    M57.66 27.8A26 26 0 1 0 57.66 36.2H50.75v4.5L42.5 32l8.25-8.7v4.5Z
+    M26.8 32a5.2 5.2 0 1 1 10.4 0 5.2 5.2 0 1 1-10.4 0Z"/>
+</svg>
