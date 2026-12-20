@@ -71,7 +71,7 @@ stats, err := index.Index("/path/to/repo", "", index.Options{})
 - `opts.IncludeLargeFiles` — if `true`, disables default large-source-file skips
 
 **What it does:**
-1. Walks the directory tree, skipping dot-dirs, `node_modules`, `vendor`, generated/large files, and any configured excludes
+1. Walks the directory tree, skipping dot-dirs, `node_modules`, `vendor`, generated/large files, patterns from `.cymbalignore` (if present at `root`), and any configured excludes
 2. Compares each file's mtime+size against the stored index — skips unchanged files
 3. Parses changed files with tree-sitter, extracting symbols, imports, and references
 4. Writes results to SQLite in batched transactions
