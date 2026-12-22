@@ -8,6 +8,8 @@ published verbatim on the GitHub release.
 
 ## [Unreleased]
 
+**Ember `.gts` and `.gjs` files are indexed.** Glimmer component files were skipped because their embedded `<template>` blocks don't parse as TypeScript or JavaScript. cymbal now blanks those blocks in place before parsing, keeping every line and column, so a component's class, methods, imports and the calls in its code are indexed as TypeScript or JavaScript at their real positions. A template-only component bound to a const (`const Badge = <template>…</template>`) is indexed like an arrow function. References made inside templates, such as `<Badge />` or `{{formatDate …}}`, are not recorded yet. The next refresh of an existing index picks the files up as new.
+
 ## [0.19.0] - 2026-12-10
 
 **`cymbal affected-tests` selects ranked, explainable tests for a change.** Run it against the working tree, `--staged`, `--base <ref>`, explicit file paths, or `--stdin`, with `--json` for the versioned result schema and `--quiet` for bare paths (which also suppresses passive update notices). Each selected test comes with dependency evidence and a `high`, `medium`, or `low` confidence rating alongside structured limitations and fallback advice. Selection is advisory rather than proof that other tests are safe to skip: `status: complete` requires a clean static scan, symbol evidence reaching a test for every analyzed live changed definition, no changed constants or variables (which report `untracked_value_reads`), and validated languages (Go, JavaScript, TypeScript, TSX, and Python); otherwise results are `partial` or `unavailable` and recommend the full suite. Thanks to @gandazgul ([#103](https://github.com/1broseidon/cymbal/pull/103)).
