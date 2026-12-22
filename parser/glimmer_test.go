@@ -82,6 +82,26 @@ func TestBlankGlimmerTemplatesCases(t *testing.T) {
 			want: "class A {\n" + sp(43) + "\n}\n",
 		},
 		{
+			name: "after a semicolon-less class field",
+			src:  "class A {\n  @service logout!: LogoutService\n\n  <template>x</template>\n}\n",
+			want: "class A {\n  @service logout!: LogoutService\n\n" + sp(24) + "\n}\n",
+		},
+		{
+			name: "after a semicolon-less field initialiser",
+			src:  "class A {\n  items = []\n  n = foo()\n  <template>x</template>\n}\n",
+			want: "class A {\n  items = []\n  n = foo()\n" + sp(24) + "\n}\n",
+		},
+		{
+			name: "after a semicolon-less import",
+			src:  "import X from 'y'\n<template><X /></template>\n",
+			want: "import X from 'y'\n" + sp(26) + "\n",
+		},
+		{
+			name: "inside an object literal and call arguments",
+			src:  "const m = { a: <template>a</template> }\nrender(<template>b</template>)\n",
+			want: "const m = { a: " + lit(22) + " }\nrender(" + lit(22) + ")\n",
+		},
+		{
 			name: "template text in strings and comments is ignored",
 			src:  "const s = '<template>';\n// <template>\n/* <template> */\nconst t = `<template>`;\n",
 			want: "const s = '<template>';\n// <template>\n/* <template> */\nconst t = `<template>`;\n",

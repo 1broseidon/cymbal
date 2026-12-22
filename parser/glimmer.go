@@ -35,10 +35,12 @@ func glimmerSource(src []byte, filePath string) []byte {
 // function the way other arrow-bound consts are. A block in statement or
 // class-member position becomes whitespace.
 //
-// Strings, template literals and comments are skipped so markup inside them
-// is left alone. Regex literals are not recognised; a regex containing
-// "<template>" right after an operator would be misread, which is rare enough
-// not to warrant a full JS lexer.
+// Any other "<template>" opens a block: code without semicolons leaves no
+// reliable token to tell a block from a comparison like `a <template> b`,
+// and in a Glimmer file the block is what it means. Strings, template
+// literals and comments are skipped so markup inside them is left alone.
+// Regex literals are not recognised, so one containing "<template>" would be
+// misread, which is rare enough not to warrant a full JS lexer.
 func blankGlimmerTemplates(src []byte) []byte {
 	if !bytes.Contains(src, glimmerOpen) {
 		return src
@@ -59,7 +61,7 @@ func blankGlimmerTemplates(src []byte) []byte {
 			i = skipQuoted(src, i)
 			last, lastWord = c, ""
 			continue
-		case c == '<' && bytes.HasPrefix(src[i:], glimmerOpen) && templateCanStart(last, lastWord):
+		case c == '<' && bytes.HasPrefix(src[i:], glimmerOpen):
 			end, closed := glimmerBlockEnd(src, i)
 			if out == nil {
 				out = append([]byte(nil), src...)
@@ -98,9 +100,11 @@ func blankGlimmerTemplates(src []byte) []byte {
 	return out
 }
 
-// templateCanStart reports whether a <template> after the given token begins
-// a Glimmer block rather than being part of a comparison such as `a <template`.
-func templateCanStart(last byte, lastWord string) bool {
+// templateIsExpression reports whether a block after the given token is a
+// value, as opposed to a statement or class member. Only tokens that must be
+// followed by an expression count: ASI means a field, import or call ending
+// a line without a semicolon is followed by a new statement.
+func templateIsExpression(last byte, lastWord string) bool {
 	if last == 'w' {
 		switch lastWord {
 		case "return", "default", "yield":
@@ -108,16 +112,7 @@ func templateCanStart(last byte, lastWord string) bool {
 		}
 		return false
 	}
-	return strings.IndexByte("\x00{};([,=:?>!&|", last) >= 0
-}
-
-// templateIsExpression reports whether a block after the given token is a
-// value, as opposed to a statement or class member.
-func templateIsExpression(last byte, lastWord string) bool {
-	if last == 'w' {
-		return true
-	}
-	return strings.IndexByte("\x00{};", last) < 0
+	return strings.IndexByte("=(,:?>[&|", last) >= 0
 }
 
 // glimmerBlockEnd returns the offset just past the </template> that closes the
