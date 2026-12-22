@@ -49,8 +49,8 @@ var ambiguousDirSegments = []string{
 var lowerTestSuffixes = []string{
 	"_test.go", "_test.py", "_test.rb", "_test.exs", "_test.ex",
 	"_spec.rb",
-	".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".test.mjs", ".test.cjs", ".test.mts", ".test.cts",
-	".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx", ".spec.mjs", ".spec.cjs", ".spec.mts", ".spec.cts",
+	".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".test.mjs", ".test.cjs", ".test.mts", ".test.cts", ".test.gjs", ".test.gts",
+	".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx", ".spec.mjs", ".spec.cjs", ".spec.mts", ".spec.cts", ".spec.gjs", ".spec.gts",
 }
 
 // camelTestSuffixes are CamelCase class-filename conventions (Java/Kotlin/C#/

@@ -1,0 +1,252 @@
+package parser
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/1broseidon/cymbal/lang"
+)
+
+func TestBlankGlimmerTemplatesPreservesLayout(t *testing.T) {
+	src := []byte("import Component from '@glimmer/component';\n" +
+		"export default class Greeting extends Component {\n" +
+		"  <template>\n" +
+		"    <h1>Hello {{@name}}</h1>\n" +
+		"  </template>\n" +
+		"}\n")
+	got := blankGlimmerTemplates(src)
+	if len(got) != len(src) {
+		t.Fatalf("length changed: got %d, want %d", len(got), len(src))
+	}
+	if bytes.Count(got, []byte("\n")) != bytes.Count(src, []byte("\n")) {
+		t.Fatalf("newline count changed:\n%s", got)
+	}
+	for i := range src {
+		if src[i] == '\n' && got[i] != '\n' {
+			t.Fatalf("newline at byte %d moved", i)
+		}
+	}
+	if bytes.Contains(got, []byte("template")) || bytes.Contains(got, []byte("{{")) {
+		t.Fatalf("template content survived:\n%s", got)
+	}
+	if !bytes.HasPrefix(got, []byte("import Component from '@glimmer/component';\nexport default class Greeting extends Component {\n")) {
+		t.Fatalf("code outside the template changed:\n%s", got)
+	}
+}
+
+func sp(n int) string { return strings.Repeat(" ", n) }
+
+// lit is what a template of n bytes in expression position becomes.
+func lit(n int) string { return "()=>`" + sp(n-6) + "`" }
+
+func TestBlankGlimmerTemplatesCases(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "no template is returned unchanged",
+			src:  "export const a = 1;\n",
+			want: "export const a = 1;\n",
+		},
+		{
+			name: "class member becomes whitespace",
+			src:  "class A {\n  <template>hi</template>\n}\n",
+			want: "class A {\n" + sp(25) + "\n}\n",
+		},
+		{
+			name: "expression position becomes a template literal",
+			src:  "const Foo = <template>hi</template>;\n",
+			want: "const Foo = " + lit(23) + ";\n",
+		},
+		{
+			name: "export default template-only component",
+			src:  "export default <template>\n  hi\n</template>\n",
+			want: "export default ()=>`" + sp(5) + "\n" + sp(4) + "\n" + sp(10) + "`\n",
+		},
+		{
+			name: "bare top-level template",
+			src:  "<template>hi</template>\n",
+			want: sp(23) + "\n",
+		},
+		{
+			name: "after return and arrow",
+			src:  "const f = () => <template>a</template>;\nfunction g() { return <template>b</template>; }\n",
+			want: "const f = () => " + lit(22) + ";\nfunction g() { return " + lit(22) + "; }\n",
+		},
+		{
+			name: "nested html template element stays inside",
+			src:  "class A {\n<template><template>x</template></template>\n}\n",
+			want: "class A {\n" + sp(43) + "\n}\n",
+		},
+		{
+			name: "template text in strings and comments is ignored",
+			src:  "const s = '<template>';\n// <template>\n/* <template> */\nconst t = `<template>`;\n",
+			want: "const s = '<template>';\n// <template>\n/* <template> */\nconst t = `<template>`;\n",
+		},
+		{
+			name: "comparison is not a template",
+			src:  "if (a <template) {}\n",
+			want: "if (a <template) {}\n",
+		},
+		{
+			name: "unterminated template blanks to end of file",
+			src:  "class A {\n  <template>\n  oops\n",
+			want: "class A {\n" + sp(12) + "\n" + sp(6) + "\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := string(blankGlimmerTemplates([]byte(tt.src)))
+			if got != tt.want {
+				t.Errorf("got\n%q\nwant\n%q", got, tt.want)
+			}
+		})
+	}
+}
+
+const gtsComponent = `import Component from '@glimmer/component';
+import { service } from '@ember/service';
+import { action } from '@ember/object';
+import FormatDate from '../helpers/format-date';
+import type BookService from '../services/book';
+
+interface Signature {
+  Args: { title: string };
+}
+
+export class BookCard extends Component<Signature> {
+  @service declare book: BookService;
+
+  get subtitle(): string {
+    return this.book.describe(this.args.title);
+  }
+
+  @action
+  open(): void {
+    this.book.open(this.args.title);
+  }
+
+  <template>
+    <div class="card" {{on "click" this.open}}>
+      <h2>{{@title}}</h2>
+      <small>{{FormatDate this.subtitle}}</small>
+    </div>
+  </template>
+}
+
+export const Badge = <template><span>{{@label}}</span></template>;
+
+export function shout(text: string): string {
+  return text.toUpperCase();
+}
+`
+
+func TestFeatureGTSComponent(t *testing.T) {
+	result, err := ParseSource([]byte(gtsComponent), "app/components/book-card.gts", "typescript", lang.Default.TreeSitter("typescript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	card := findSymbolKind(result.Symbols, "BookCard", "class")
+	if card == nil {
+		debugParseResult(t, result)
+		t.Fatal("expected BookCard class")
+	}
+	if card.StartLine != 11 || card.EndLine != 29 {
+		t.Errorf("BookCard lines = %d-%d, want 11-29", card.StartLine, card.EndLine)
+	}
+
+	for _, name := range []string{"subtitle", "open", "shout", "Signature"} {
+		if findSymbol(result.Symbols, name) == nil {
+			debugParseResult(t, result)
+			t.Errorf("expected symbol %s", name)
+		}
+	}
+	if open := findSymbol(result.Symbols, "open"); open != nil && open.StartLine != 19 {
+		t.Errorf("open starts on line %d, want 19", open.StartLine)
+	}
+	if shout := findSymbol(result.Symbols, "shout"); shout != nil && shout.StartLine != 33 {
+		t.Errorf("shout starts on line %d, want 33", shout.StartLine)
+	}
+	if badge := findSymbol(result.Symbols, "Badge"); badge == nil || badge.StartLine != 31 {
+		debugParseResult(t, result)
+		t.Error("expected Badge, a template-only component bound to a const")
+	}
+
+	for _, imp := range []string{"@glimmer/component", "@ember/service", "../helpers/format-date", "../services/book"} {
+		if findImport(result.Imports, imp) == nil {
+			t.Errorf("expected import %s", imp)
+		}
+	}
+
+	if findRef(result.Refs, "describe") == nil {
+		debugParseResult(t, result)
+		t.Error("expected a ref to describe from the class body")
+	}
+
+	for _, s := range result.Symbols {
+		if strings.Contains(s.Name, "template") {
+			t.Errorf("template markup leaked into a symbol: %+v", s)
+		}
+	}
+}
+
+func TestFeatureGJSComponent(t *testing.T) {
+	src := []byte(`import Component from '@glimmer/component';
+
+export default class Counter extends Component {
+  increment() {
+    this.count += 1;
+  }
+
+  <template>
+    <button {{on "click" this.increment}}>{{this.count}}</button>
+  </template>
+}
+`)
+	result, err := ParseSource(src, "counter.gjs", "javascript", lang.Default.TreeSitter("javascript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findSymbolKind(result.Symbols, "Counter", "class") == nil {
+		debugParseResult(t, result)
+		t.Fatal("expected Counter class")
+	}
+	if findSymbol(result.Symbols, "increment") == nil {
+		debugParseResult(t, result)
+		t.Fatal("expected increment method")
+	}
+}
+
+func TestTemplateBlankingOnlyAppliesToGlimmerFiles(t *testing.T) {
+	src := []byte("const x = a <template> b;\n")
+	if !bytes.Equal(glimmerSource(src, "x.ts"), src) {
+		t.Error(".ts source must not be rewritten")
+	}
+	for _, p := range []string{"x.gts", "x.gjs", "dir/X.GTS"} {
+		if bytes.Equal(glimmerSource([]byte("class A {\n<template>x</template>\n}\n"), p), []byte("class A {\n<template>x</template>\n}\n")) {
+			t.Errorf("%s source was not rewritten", p)
+		}
+	}
+}
+
+func TestGTSTemplateEditChangesClassBodyHash(t *testing.T) {
+	parse := func(markup string) string {
+		src := []byte("export class A extends Component {\n  <template>" + markup + "</template>\n}\n")
+		r, err := ParseSource(src, "a.gts", "typescript", lang.Default.TreeSitter("typescript"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := findSymbolKind(r.Symbols, "A", "class")
+		if a == nil {
+			t.Fatal("expected class A")
+		}
+		return a.BodyHash
+	}
+	if parse("<p>one</p>") == parse("<p>two</p>") {
+		t.Error("editing the template left the class body hash unchanged")
+	}
+}

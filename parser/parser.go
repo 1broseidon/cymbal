@@ -52,6 +52,10 @@ func ParseSource(src []byte, filePath, lang string, tsLang *sitter.Language) (*s
 	if i := bytes.IndexByte(src, 0); i >= 0 {
 		src = src[:i]
 	}
+	// Body hashes come from the original bytes, so an edit inside a Glimmer
+	// template still changes the hash of the class that holds it.
+	original := src
+	src = glimmerSource(src, filePath)
 	p := sitter.NewParser()
 	defer p.Close()
 
@@ -75,7 +79,7 @@ func ParseSource(src []byte, filePath, lang string, tsLang *sitter.Language) (*s
 	if lang == "kotlin" && tree.RootNode().HasError() {
 		extractor.recoverKotlinTopLevelTypes()
 	}
-	setBodyHashes(src, extractor.symbols)
+	setBodyHashes(original, extractor.symbols)
 	return &symbols.ParseResult{
 		Symbols: extractor.symbols,
 		Imports: extractor.imports,

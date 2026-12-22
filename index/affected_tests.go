@@ -730,7 +730,7 @@ func (a *affectedSelector) naming(seed AffectedTestSymbol) {
 }
 func affectedJSExt(s string) bool {
 	switch s {
-	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts":
+	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".gjs", ".gts":
 		return true
 	}
 	return false

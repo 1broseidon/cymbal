@@ -43,15 +43,17 @@ var Default = NewRegistry(
 		TreeSitter:   sitter.NewLanguage(tspython.Language()),
 	},
 	Language{
-		Name:         "javascript",
-		Extensions:   []string{".js", ".jsx", ".mjs", ".cjs"},
+		Name: "javascript",
+		// .gjs and .gts are Ember's Glimmer component formats; the parser
+		// blanks their <template> blocks before handing them to this grammar.
+		Extensions:   []string{".js", ".jsx", ".mjs", ".cjs", ".gjs"},
 		Interpreters: []string{"node", "nodejs"},
 		TreeSitter:   sitter.NewLanguage(tsjavascript.Language()),
 		Family:       "js",
 	},
 	Language{
 		Name:         "typescript",
-		Extensions:   []string{".ts", ".mts", ".cts"},
+		Extensions:   []string{".ts", ".mts", ".cts", ".gts"},
 		Interpreters: []string{"ts-node"},
 		TreeSitter:   sitter.NewLanguage(tstypescript.LanguageTypescript()),
 		Family:       "js",
