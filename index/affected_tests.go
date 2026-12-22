@@ -104,6 +104,11 @@ type AffectedTestsResult struct {
 // add a language here only when bench cases for it pass.
 var completenessLanguages = map[string]bool{"go": true, "javascript": true, "typescript": true, "tsx": true, "python": true}
 
+// unvalidatedExt are extensions indexed under a validated language whose test
+// selection the bench has not covered: Ember's .gjs/.gts parse as JS/TS, but
+// their template refs come from a separate scanner.
+var unvalidatedExt = map[string]bool{".gjs": true, ".gts": true}
+
 const unvalidatedLanguageMessage = "Test selection for this language is not validated as complete."
 
 const affectedAdvisory = "Selection does not prove that unselected tests are safe to skip."
@@ -245,7 +250,7 @@ func (a *affectedSelector) collectSeeds(input AffectedTestsInput, precision stri
 			a.gap("missing_file", "Changed path is not in the live index.", p, nil)
 			continue
 		}
-		if !completenessLanguages[lang] {
+		if !completenessLanguages[lang] || unvalidatedExt[strings.ToLower(path.Ext(p))] {
 			a.gap("unvalidated_language", unvalidatedLanguageMessage, p, nil)
 		}
 	}

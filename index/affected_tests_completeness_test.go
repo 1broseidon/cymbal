@@ -18,6 +18,10 @@ func TestAffectedTestsCompleteNeedsValidatedLanguage(t *testing.T) {
 			"src/eval.c":    "int jq_next(int state) {\n    return state + 1;\n}\n",
 			"tests/jq.test": ".a\n{\"a\":1}\n1\n",
 		}},
+		{"ember glimmer component", "app/components/card.gts", "Card", map[string]string{
+			"app/components/card.gts":        "export class Card {\n  <template>hi</template>\n}\n",
+			"tests/components/card.test.gts": "import { Card } from '../../app/components/card';\ntest('renders', () => { new Card(); });\n",
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAffectedFixture(t, tc.files)
