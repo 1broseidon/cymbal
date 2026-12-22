@@ -17,17 +17,33 @@ var (
 	glimmerClose = []byte("</template>")
 )
 
-// glimmerSource returns src with its <template> blocks blanked when filePath
-// is a .gts or .gjs file, and src unchanged otherwise.
-func glimmerSource(src []byte, filePath string) []byte {
-	switch strings.ToLower(filepath.Ext(filePath)) {
-	case ".gts", ".gjs":
-		return blankGlimmerTemplates(src)
-	}
-	return src
+// glimmerBlock is one top-level <template>…</template> in a Glimmer file:
+// src[start:end] is the whole block, tags included. expr is set when the block
+// sits in expression position and was closed.
+type glimmerBlock struct {
+	start, end int
+	expr       bool
 }
 
-// blankGlimmerTemplates overwrites each top-level <template>…</template>
+// glimmerSource returns src with its <template> blocks blanked, and those
+// blocks, when filePath is a .gts or .gjs file; otherwise src unchanged and
+// no blocks.
+func glimmerSource(src []byte, filePath string) ([]byte, []glimmerBlock) {
+	switch strings.ToLower(filepath.Ext(filePath)) {
+	case ".gts", ".gjs":
+		blocks := findGlimmerBlocks(src)
+		return blankGlimmerBlocks(src, blocks), blocks
+	}
+	return src, nil
+}
+
+// blankGlimmerTemplates blanks every <template> block in src; see
+// blankGlimmerBlocks.
+func blankGlimmerTemplates(src []byte) []byte {
+	return blankGlimmerBlocks(src, findGlimmerBlocks(src))
+}
+
+// blankGlimmerBlocks overwrites each top-level <template>…</template>
 // block with spaces, keeping newlines. A block in expression position
 // (`const Foo = <template>…`, `export default <template>…`) is a template-only
 // component and becomes an arrow function returning a template literal, of the
@@ -41,11 +57,32 @@ func glimmerSource(src []byte, filePath string) []byte {
 // literals and comments are skipped so markup inside them is left alone.
 // Regex literals are not recognised, so one containing "<template>" would be
 // misread, which is rare enough not to warrant a full JS lexer.
-func blankGlimmerTemplates(src []byte) []byte {
-	if !bytes.Contains(src, glimmerOpen) {
+func blankGlimmerBlocks(src []byte, blocks []glimmerBlock) []byte {
+	if len(blocks) == 0 {
 		return src
 	}
-	var out []byte
+	out := append([]byte(nil), src...)
+	for _, b := range blocks {
+		for j := b.start; j < b.end; j++ {
+			if out[j] != '\n' && out[j] != '\r' {
+				out[j] = ' '
+			}
+		}
+		if b.expr {
+			copy(out[b.start:], "()=>`")
+			out[b.end-1] = '`'
+		}
+	}
+	return out
+}
+
+// findGlimmerBlocks returns the top-level <template> blocks in src, skipping
+// any "<template>" inside strings, template literals and comments.
+func findGlimmerBlocks(src []byte) []glimmerBlock {
+	if !bytes.Contains(src, glimmerOpen) {
+		return nil
+	}
+	var blocks []glimmerBlock
 	last := byte(0) // last significant byte; 0 is start of file
 	lastWord := ""  // when last is 'w', the identifier or keyword it ended
 	for i := 0; i < len(src); {
@@ -63,17 +100,9 @@ func blankGlimmerTemplates(src []byte) []byte {
 			continue
 		case c == '<' && bytes.HasPrefix(src[i:], glimmerOpen):
 			end, closed := glimmerBlockEnd(src, i)
-			if out == nil {
-				out = append([]byte(nil), src...)
-			}
-			for j := i; j < end; j++ {
-				if out[j] != '\n' && out[j] != '\r' {
-					out[j] = ' '
-				}
-			}
-			if closed && templateIsExpression(last, lastWord) {
-				copy(out[i:], "()=>`")
-				out[end-1] = '`'
+			expr := closed && templateIsExpression(last, lastWord)
+			blocks = append(blocks, glimmerBlock{start: i, end: end, expr: expr})
+			if expr {
 				last, lastWord = '`', ""
 			} else {
 				last, lastWord = ';', ""
@@ -94,10 +123,7 @@ func blankGlimmerTemplates(src []byte) []byte {
 		}
 		i++
 	}
-	if out == nil {
-		return src
-	}
-	return out
+	return blocks
 }
 
 // templateIsExpression reports whether a block after the given token is a

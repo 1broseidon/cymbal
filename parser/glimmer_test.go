@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/1broseidon/cymbal/lang"
+	"github.com/1broseidon/cymbal/symbols"
 )
 
 func TestBlankGlimmerTemplatesPreservesLayout(t *testing.T) {
@@ -34,6 +35,8 @@ func TestBlankGlimmerTemplatesPreservesLayout(t *testing.T) {
 		t.Fatalf("code outside the template changed:\n%s", got)
 	}
 }
+
+func first(b []byte, _ []glimmerBlock) []byte { return b }
 
 func sp(n int) string { return strings.Repeat(" ", n) }
 
@@ -243,11 +246,11 @@ export default class Counter extends Component {
 
 func TestTemplateBlankingOnlyAppliesToGlimmerFiles(t *testing.T) {
 	src := []byte("const x = a <template> b;\n")
-	if !bytes.Equal(glimmerSource(src, "x.ts"), src) {
+	if !bytes.Equal(first(glimmerSource(src, "x.ts")), src) {
 		t.Error(".ts source must not be rewritten")
 	}
 	for _, p := range []string{"x.gts", "x.gjs", "dir/X.GTS"} {
-		if bytes.Equal(glimmerSource([]byte("class A {\n<template>x</template>\n}\n"), p), []byte("class A {\n<template>x</template>\n}\n")) {
+		if bytes.Equal(first(glimmerSource([]byte("class A {\n<template>x</template>\n}\n"), p)), []byte("class A {\n<template>x</template>\n}\n")) {
 			t.Errorf("%s source was not rewritten", p)
 		}
 	}
@@ -268,5 +271,137 @@ func TestGTSTemplateEditChangesClassBodyHash(t *testing.T) {
 	}
 	if parse("<p>one</p>") == parse("<p>two</p>") {
 		t.Error("editing the template left the class body hash unchanged")
+	}
+}
+
+const gtsTemplateRefs = `import Component from '@glimmer/component';
+import { on } from '@ember/modifier';
+import { fn } from '@ember/helper';
+import Badge from './badge';
+import Card from './card';
+import formatDate from '../helpers/format-date';
+
+export class List extends Component {
+  get rows() { return []; }
+  open(row) {}
+
+  <template>
+    {{!-- <Hidden /> {{hidden}} --}}
+    <!-- <AlsoHidden /> -->
+    {{#if @show}}
+      <Card @title={{formatDate @date format="short"}} as |card|>
+        <card.Body />
+        <Badge @onClick={{fn this.open @row}} />
+      </Card>
+    {{else if (isEmpty this.rows)}}
+      {{#each this.rows as |row index|}}
+        <li {{on "click" (fn this.open row)}}>{{row.name}} {{index}}</li>
+      {{/each}}
+    {{/if}}
+    <this.Panel />
+    <:footer>{{yield}}</:footer>
+    {{{rawHtml}}}
+  </template>
+}
+`
+
+func TestFeatureGTSTemplateRefs(t *testing.T) {
+	result, err := ParseSource([]byte(gtsTemplateRefs), "app/components/list.gts", "typescript", lang.Default.TreeSitter("typescript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type key struct {
+		name string
+		line int
+		kind string
+	}
+	got := map[key]int{}
+	for _, r := range result.Refs {
+		if r.Line >= 12 {
+			got[key{r.Name, r.Line, r.Kind}]++
+		}
+	}
+	want := map[key]int{
+		{"Card", 16, symbols.RefKindCall}:       1,
+		{"formatDate", 16, symbols.RefKindCall}: 1,
+		{"Badge", 18, symbols.RefKindCall}:      1,
+		{"fn", 18, symbols.RefKindCall}:         1,
+		{"open", 18, symbols.RefKindUse}:        1,
+		{"isEmpty", 20, symbols.RefKindCall}:    1,
+		{"rows", 20, symbols.RefKindUse}:        1,
+		{"rows", 21, symbols.RefKindUse}:        1,
+		{"on", 22, symbols.RefKindCall}:         1,
+		{"fn", 22, symbols.RefKindCall}:         1,
+		{"open", 22, symbols.RefKindUse}:        1,
+		{"Panel", 25, symbols.RefKindCall}:      1,
+		{"rawHtml", 27, symbols.RefKindCall}:    1,
+	}
+	for k, n := range want {
+		if got[k] != n {
+			t.Errorf("ref %+v: got %d, want %d", k, got[k], n)
+		}
+	}
+	for k, n := range got {
+		if want[k] == 0 {
+			t.Errorf("unexpected ref %+v (x%d)", k, n)
+		}
+	}
+}
+
+func TestGTSTemplateRefsInExpressionPosition(t *testing.T) {
+	src := []byte(`import Badge from './badge';
+export const Wrapper = <template><Badge @label={{@label}} /></template>;
+test('it renders', async () => {
+  await render(<template>
+    <Badge />
+  </template>);
+});
+`)
+	result, err := ParseSource(src, "tests/badge-test.gts", "typescript", lang.Default.TreeSitter("typescript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []int{}
+	for _, r := range result.Refs {
+		if r.Name == "Badge" && r.Kind == symbols.RefKindCall {
+			lines = append(lines, r.Line)
+		}
+	}
+	if len(lines) != 2 || lines[0] != 2 || lines[1] != 5 {
+		t.Errorf("Badge call refs on lines %v, want [2 5]", lines)
+	}
+}
+
+func TestGTSTemplateDottedPathKinds(t *testing.T) {
+	src := []byte(`import { Kind } from './kind';
+import * as h from './helpers';
+<template>
+  <Button @kind={{Kind.Primary}} @label={{h.label @x}} @y={{h.version}} @z={{(h.wrap)}} />
+</template>
+`)
+	result, err := ParseSource(src, "x.gts", "typescript", lang.Default.TreeSitter("typescript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string][]string{}
+	for _, r := range result.Refs {
+		kinds[r.Name] = append(kinds[r.Name], r.Kind)
+	}
+	if got := kinds["Kind"]; len(got) != 1 || got[0] != symbols.RefKindUse {
+		t.Errorf("Kind.Primary refs = %v, want [use]", got)
+	}
+	if got := kinds["h"]; len(got) != 3 || got[0] != symbols.RefKindCall || got[1] != symbols.RefKindUse || got[2] != symbols.RefKindCall {
+		t.Errorf("h refs = %v, want [call use call]", got)
+	}
+}
+
+func TestTemplateRefsOnlyForGlimmerFiles(t *testing.T) {
+	src := []byte("const s = `<template><Badge /></template>`;\n")
+	result, err := ParseSource(src, "x.ts", "typescript", lang.Default.TreeSitter("typescript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findRef(result.Refs, "Badge") != nil {
+		t.Error("a .ts file must not get template refs")
 	}
 }
