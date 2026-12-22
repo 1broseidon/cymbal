@@ -36,8 +36,6 @@ func TestBlankGlimmerTemplatesPreservesLayout(t *testing.T) {
 	}
 }
 
-func first(b []byte, _ []glimmerBlock) []byte { return b }
-
 func sp(n int) string { return strings.Repeat(" ", n) }
 
 // lit is what a template of n bytes in expression position becomes.
@@ -244,14 +242,30 @@ export default class Counter extends Component {
 	}
 }
 
-func TestTemplateBlankingOnlyAppliesToGlimmerFiles(t *testing.T) {
-	src := []byte("const x = a <template> b;\n")
-	if !bytes.Equal(first(glimmerSource(src, "x.ts")), src) {
-		t.Error(".ts source must not be rewritten")
+func TestIsGlimmerFile(t *testing.T) {
+	for p, want := range map[string]bool{
+		"x.gts": true, "x.gjs": true, "dir/X.GTS": true,
+		"x.ts": false, "x.js": false, "x.gts.bak": false, "gts": false,
+	} {
+		if got := isGlimmerFile(p); got != want {
+			t.Errorf("isGlimmerFile(%q) = %v, want %v", p, got, want)
+		}
 	}
-	for _, p := range []string{"x.gts", "x.gjs", "dir/X.GTS"} {
-		if bytes.Equal(first(glimmerSource([]byte("class A {\n<template>x</template>\n}\n"), p)), []byte("class A {\n<template>x</template>\n}\n")) {
-			t.Errorf("%s source was not rewritten", p)
+}
+
+func TestTemplateBlankingOnlyAppliesToGlimmerFiles(t *testing.T) {
+	src := []byte("export class A {\n  <template>x</template>\n}\n")
+	for path, wantA := range map[string]bool{"a.ts": false, "a.gts": true, "a.gjs": true} {
+		langName := "typescript"
+		if strings.HasSuffix(path, "js") {
+			langName = "javascript"
+		}
+		r, err := ParseSource(src, path, langName, lang.Default.TreeSitter(langName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := findSymbol(r.Symbols, "A") != nil; got != wantA {
+			t.Errorf("%s: class A indexed = %v, want %v", path, got, wantA)
 		}
 	}
 }

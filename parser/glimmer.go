@@ -25,16 +25,14 @@ type glimmerBlock struct {
 	expr       bool
 }
 
-// glimmerSource returns src with its <template> blocks blanked, and those
-// blocks, when filePath is a .gts or .gjs file; otherwise src unchanged and
-// no blocks.
-func glimmerSource(src []byte, filePath string) ([]byte, []glimmerBlock) {
+// isGlimmerFile reports whether filePath is an Ember .gts or .gjs file, the
+// only files whose <template> blocks are blanked and scanned for refs.
+func isGlimmerFile(filePath string) bool {
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".gts", ".gjs":
-		blocks := findGlimmerBlocks(src)
-		return blankGlimmerBlocks(src, blocks), blocks
+		return true
 	}
-	return src, nil
+	return false
 }
 
 // blankGlimmerTemplates blanks every <template> block in src; see
