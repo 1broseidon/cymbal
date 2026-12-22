@@ -53,8 +53,8 @@ func blankGlimmerTemplates(src []byte) []byte {
 // reliable token to tell a block from a comparison like `a <template> b`,
 // and in a Glimmer file the block is what it means. Strings, template
 // literals and comments are skipped so markup inside them is left alone.
-// Regex literals are not recognised, so one containing "<template>" would be
-// misread, which is rare enough not to warrant a full JS lexer.
+// A `/` where an operand is expected starts a regex literal, which is skipped
+// the same way.
 func blankGlimmerBlocks(src []byte, blocks []glimmerBlock) []byte {
 	if len(blocks) == 0 {
 		return src
@@ -92,6 +92,10 @@ func findGlimmerBlocks(src []byte) []glimmerBlock {
 		case c == '/' && i+1 < len(src) && src[i+1] == '*':
 			i = skipBlockComment(src, i)
 			continue
+		case c == '/' && regexCanStart(last, lastWord):
+			i = skipRegex(src, i)
+			last, lastWord = ')', ""
+			continue
 		case c == '\'' || c == '"' || c == '`':
 			i = skipQuoted(src, i)
 			last, lastWord = c, ""
@@ -116,6 +120,10 @@ func findGlimmerBlocks(src []byte) []glimmerBlock {
 			i = j
 			continue
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		case c == '>' && last == '=' && src[i-1] == '=':
+			// arrowToken keeps `=>` apart from the `>` closing a type argument
+			// list, which can end a semicolon-less field before a class member.
+			last, lastWord = arrowToken, ""
 		default:
 			last, lastWord = c, ""
 		}
@@ -136,17 +144,69 @@ func templateIsExpression(last byte, lastWord string) bool {
 		}
 		return false
 	}
-	return strings.IndexByte("=(,:?>[&|", last) >= 0
+	return last == arrowToken || strings.IndexByte("=(,:?[&|", last) >= 0
+}
+
+// arrowToken stands for `=>` as the last significant token.
+const arrowToken = 'A'
+
+// regexCanStart reports whether a `/` after the given token begins a regex
+// literal rather than a division: only where an operand is expected.
+func regexCanStart(last byte, lastWord string) bool {
+	if last == 'w' {
+		switch lastWord {
+		case "return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
+			"throw", "case", "do", "else", "yield", "await":
+			return true
+		}
+		return false
+	}
+	return last == 0 || last == arrowToken || strings.IndexByte("(,=:[!&|?{};+-*%<>~^", last) >= 0
+}
+
+// skipRegex returns the offset just past the regex literal and flags that
+// start at i. A `/` inside a character class does not end it, and a newline
+// does, since a regex literal cannot span lines.
+func skipRegex(src []byte, i int) int {
+	inClass := false
+	for i++; i < len(src); i++ {
+		switch src[i] {
+		case '\\':
+			i++
+		case '[':
+			inClass = true
+		case ']':
+			inClass = false
+		case '\n':
+			return i
+		case '/':
+			if !inClass {
+				for i++; i < len(src) && isIdentByte(src[i]); i++ {
+				}
+				return i
+			}
+		}
+	}
+	return len(src)
 }
 
 // glimmerBlockEnd returns the offset just past the </template> that closes the
-// block opened at start, counting nested HTML <template> elements. If the
+// block opened at start, counting nested HTML <template> elements. Tags inside
+// Handlebars and HTML comments or mustache strings are not counted. If the
 // block never closes it returns len(src) and false.
 func glimmerBlockEnd(src []byte, start int) (int, bool) {
 	depth := 0
 	for i := start; i < len(src); {
 		rest := src[i:]
 		switch {
+		case bytes.HasPrefix(rest, []byte("{{!--")):
+			i = skipPast(src, i+5, "--}}")
+		case bytes.HasPrefix(rest, []byte("{{!")):
+			i = skipPast(src, i+3, "}}")
+		case bytes.HasPrefix(rest, []byte("<!--")):
+			i = skipPast(src, i+4, "-->")
+		case bytes.HasPrefix(rest, []byte("{{")):
+			i = skipMustache(src, i+2)
 		case bytes.HasPrefix(rest, glimmerClose):
 			depth--
 			i += len(glimmerClose)
@@ -161,6 +221,32 @@ func glimmerBlockEnd(src []byte, start int) (int, bool) {
 		}
 	}
 	return len(src), false
+}
+
+// skipPast returns the offset just past the first end at or after i, or
+// len(src) if there is none.
+func skipPast(src []byte, i int, end string) int {
+	if j := bytes.Index(src[i:], []byte(end)); j >= 0 {
+		return i + j + len(end)
+	}
+	return len(src)
+}
+
+// skipMustache returns the offset just past the "}}" closing a mustache whose
+// body starts at i, skipping string literals so a "}}" inside one does not end
+// it.
+func skipMustache(src []byte, i int) int {
+	for i < len(src) {
+		switch c := src[i]; {
+		case c == '"' || c == '\'':
+			i = skipQuoted(src, i)
+		case c == '}' && i+1 < len(src) && src[i+1] == '}':
+			return i + 2
+		default:
+			i++
+		}
+	}
+	return len(src)
 }
 
 func isTagNameEnd(c byte) bool {

@@ -113,6 +113,36 @@ func TestBlankGlimmerTemplatesCases(t *testing.T) {
 			want: "if (a <template) {}\n",
 		},
 		{
+			name: "template tag in a handlebars comment does not nest",
+			src:  "class A {\n  <template>{{!-- a <template> --}}{{! <template> }}</template>\n}\nfunction f() {}\n",
+			want: "class A {\n" + sp(len("  <template>{{!-- a <template> --}}{{! <template> }}</template>")) + "\n}\nfunction f() {}\n",
+		},
+		{
+			name: "template tags in an html comment and a mustache string are ignored",
+			src:  "class A {\n  <template><!-- <template> -->{{t \"</template>\"}}</template>\n}\nfunction f() {}\n",
+			want: "class A {\n" + sp(len("  <template><!-- <template> -->{{t \"</template>\"}}</template>")) + "\n}\nfunction f() {}\n",
+		},
+		{
+			name: "regex containing a comment opener",
+			src:  "const r = /\\/*$/\nclass A {\n  <template>x</template>\n}\n",
+			want: "const r = /\\/*$/\nclass A {\n" + sp(24) + "\n}\n",
+		},
+		{
+			name: "regex containing a backtick or a slash in a class",
+			src:  "s.replace(/`/g, '').split(/[/]/)\nclass A {\n  <template>x</template>\n}\n",
+			want: "s.replace(/`/g, '').split(/[/]/)\nclass A {\n" + sp(24) + "\n}\n",
+		},
+		{
+			name: "division is not a regex",
+			src:  "const x = a / 2 /* <template> */\nconst y = f() / g\n<template>x</template>\n",
+			want: "const x = a / 2 /* <template> */\nconst y = f() / g\n" + sp(22) + "\n",
+		},
+		{
+			name: "after a semicolon-less field with a generic type",
+			src:  "class A {\n  items: Array<Item>\n  <template>x</template>\n}\n",
+			want: "class A {\n  items: Array<Item>\n" + sp(24) + "\n}\n",
+		},
+		{
 			name: "unterminated template blanks to end of file",
 			src:  "class A {\n  <template>\n  oops\n",
 			want: "class A {\n" + sp(12) + "\n" + sp(6) + "\n",
