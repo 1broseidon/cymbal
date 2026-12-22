@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/1broseidon/cymbal/symbols"
 )
@@ -18,9 +19,10 @@ import (
 // invocations and become call refs. In a mustache, a dotted head such as
 // `this.x` or `Kind.Primary` becomes a call only when arguments follow, since
 // {{this.count}} is usually a property read; a subexpression head is always
-// called. Other
-// names, such as this.open passed as an argument, become use refs. For
-// `this.a.b` the ref is to `a`; for any other path the ref is to its head.
+// called. Other names, such as this.open passed as an argument, become use
+// refs. As in the TS/JS parse, a call is named by its last segment
+// (`h.label` -> label) and a use by its first (`this.a.b` -> a). `this.args.x`
+// is the same as @x and is skipped.
 
 // glimmerKeywords are the built-in template keywords, which never refer to a
 // JS binding.
@@ -64,8 +66,9 @@ func glimmerTemplateRefs(src []byte, blocks []glimmerBlock, lang string) []symbo
 		}
 		body := blankTemplateComments(src[start:end])
 		params := templateBlockParams(body)
-		emit := func(off int, name, kind string) {
-			if name == "" || params[name] || glimmerKeywords[name] {
+		emit := func(off int, path []byte, kind string) {
+			name, ok := templatePathRef(path, kind == symbols.RefKindCall, params)
+			if !ok {
 				return
 			}
 			refs = append(refs, symbols.Ref{Name: name, Line: lineAt(start + off), Language: lang, Kind: kind})
@@ -125,7 +128,7 @@ func templateBlockParams(body []byte) map[string]bool {
 // scanTemplateTags emits a call ref for each component opening tag. Plain
 // lowercase tags are HTML elements, and named blocks (<:footer>) and @arg
 // tags name nothing in JS.
-func scanTemplateTags(body []byte, emit func(off int, name, kind string)) {
+func scanTemplateTags(body []byte, emit func(off int, path []byte, kind string)) {
 	for i := 0; i+1 < len(body); i++ {
 		if body[i] != '<' || !isTemplatePathStart(body[i+1]) {
 			continue
@@ -135,21 +138,20 @@ func scanTemplateTags(body []byte, emit func(off int, name, kind string)) {
 			j++
 		}
 		name := body[i+1 : j]
-		head, rest, dotted := bytes.Cut(name, []byte("."))
-		switch {
-		case name[0] == '@':
-		case string(head) == "this":
-			seg, _, _ := bytes.Cut(rest, []byte("."))
-			emit(i, string(seg), symbols.RefKindCall)
-		case head[0] >= 'A' && head[0] <= 'Z', dotted:
-			emit(i, string(head), symbols.RefKindCall)
+		head, _, dotted := bytes.Cut(name, []byte("."))
+		if head[0] == '@' || head[0] == ':' {
+			i = j - 1
+			continue
+		}
+		if dotted || (head[0] >= 'A' && head[0] <= 'Z') {
+			emit(i, name, symbols.RefKindCall)
 		}
 		i = j - 1
 	}
 }
 
 // scanTemplateMustaches emits refs for the names used in each {{…}}.
-func scanTemplateMustaches(body []byte, emit func(off int, name, kind string)) {
+func scanTemplateMustaches(body []byte, emit func(off int, path []byte, kind string)) {
 	for i := 0; i+1 < len(body); i++ {
 		if body[i] != '{' || body[i+1] != '{' {
 			continue
@@ -174,7 +176,7 @@ func scanTemplateMustaches(body []byte, emit func(off int, name, kind string)) {
 
 // scanMustacheBody emits refs for the tokens of one mustache starting at j
 // and returns the offset just past its closing braces.
-func scanMustacheBody(body []byte, j int, emit func(off int, name, kind string)) int {
+func scanMustacheBody(body []byte, j int, emit func(off int, path []byte, kind string)) int {
 	head := mustacheHead
 	for j < len(body) {
 		c := body[j]
@@ -226,7 +228,7 @@ const (
 	parenHead
 )
 
-func emitMustacheToken(body []byte, start, end int, head headMode, emit func(off int, name, kind string)) {
+func emitMustacheToken(body []byte, start, end int, head headMode, emit func(off int, path []byte, kind string)) {
 	tok := body[start:end]
 	next := end
 	for next < len(body) && (body[next] == ' ' || body[next] == '\t' || body[next] == '\n' || body[next] == '\r') {
@@ -235,14 +237,10 @@ func emitMustacheToken(body []byte, start, end int, head headMode, emit func(off
 	if next < len(body) && body[next] == '=' {
 		return // hash key
 	}
-	if tok[0] == '@' || (tok[0] >= '0' && tok[0] <= '9') {
+	if tok[0] >= '0' && tok[0] <= '9' {
 		return
 	}
-	first, rest, dotted := bytes.Cut(tok, []byte("."))
-	name := first
-	if string(first) == "this" {
-		name, _, _ = bytes.Cut(rest, []byte("."))
-	}
+	dotted := bytes.IndexByte(tok, '.') >= 0
 	hasArgs := next < len(body) && !bytes.HasPrefix(body[next:], []byte("}}")) && body[next] != ')' && body[next] != '~'
 	kind := symbols.RefKindUse
 	switch {
@@ -251,7 +249,30 @@ func emitMustacheToken(body []byte, start, end int, head headMode, emit func(off
 	case head == mustacheHead && (!dotted || hasArgs):
 		kind = symbols.RefKindCall
 	}
-	emit(start, string(name), kind)
+	emit(start, tok, kind)
+}
+
+// templatePathRef returns the name a template path refers to, and false when
+// it names nothing in JS scope: an @arg, `this` or `this.args.…`, a keyword,
+// or a path rooted at a block param.
+func templatePathRef(path []byte, call bool, params map[string]bool) (string, bool) {
+	segs := strings.Split(string(path), ".")
+	if segs[0] == "" || segs[0][0] == '@' {
+		return "", false
+	}
+	if segs[0] == "this" {
+		segs = segs[1:]
+		if len(segs) == 0 || segs[0] == "args" {
+			return "", false
+		}
+	} else if params[segs[0]] || glimmerKeywords[segs[0]] {
+		return "", false
+	}
+	name := segs[0]
+	if call {
+		name = segs[len(segs)-1]
+	}
+	return name, name != ""
 }
 
 func isTemplatePathStart(c byte) bool {

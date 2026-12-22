@@ -376,7 +376,8 @@ func TestGTSTemplateDottedPathKinds(t *testing.T) {
 	src := []byte(`import { Kind } from './kind';
 import * as h from './helpers';
 <template>
-  <Button @kind={{Kind.Primary}} @label={{h.label @x}} @y={{h.version}} @z={{(h.wrap)}} />
+  <Button @kind={{Kind.Primary}} @label={{h.label @x}} @y={{h.version}} @z={{(h.wrap)}} @a={{this.args.foo}} />
+  <h.Panel />
 </template>
 `)
 	result, err := ParseSource(src, "x.gts", "typescript", lang.Default.TreeSitter("typescript"))
@@ -390,8 +391,19 @@ import * as h from './helpers';
 	if got := kinds["Kind"]; len(got) != 1 || got[0] != symbols.RefKindUse {
 		t.Errorf("Kind.Primary refs = %v, want [use]", got)
 	}
-	if got := kinds["h"]; len(got) != 3 || got[0] != symbols.RefKindCall || got[1] != symbols.RefKindUse || got[2] != symbols.RefKindCall {
-		t.Errorf("h refs = %v, want [call use call]", got)
+	if got := kinds["h"]; len(got) != 1 || got[0] != symbols.RefKindUse {
+		t.Errorf("h refs = %v, want [use] from h.version", got)
+	}
+	for _, name := range []string{"label", "wrap", "Panel"} {
+		if got := kinds[name]; len(got) != 1 || got[0] != symbols.RefKindCall {
+			t.Errorf("%s refs = %v, want [call]", name, got)
+		}
+	}
+	if got := kinds["args"]; len(got) != 0 {
+		t.Errorf("this.args.foo produced refs %v, want none", got)
+	}
+	if got := kinds["foo"]; len(got) != 0 {
+		t.Errorf("this.args.foo produced refs to foo %v, want none", got)
 	}
 }
 
