@@ -389,6 +389,12 @@ $ cymbal importers internal/index/store.go -D 2
 | `--include-generated` | index generated files skipped by default |
 | `--include-large-files` | index large sources skipped by default |
 
+An optional `.cymbalignore` file at the repository root lists repo-relative
+exclude patterns (one per line; blank lines and `#` comments are ignored).
+Because it lives in the repository instead of a single SQLite database, those
+exclusions carry automatically into git worktrees, clones, and CI runs. It is
+read on every index and refresh and merged with `--exclude`.
+
 #### hook — Keep an agent using cymbal instead of grep
 
 ```console
