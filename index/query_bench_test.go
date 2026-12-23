@@ -80,3 +80,54 @@ func BenchmarkGraphUnrelatedSymbols(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkStructure(b *testing.B) {
+	for _, numFiles := range []int{50, 500} {
+		b.Run(fmt.Sprintf("files=%d", numFiles), func(b *testing.B) {
+			s := benchmarkStore(b)
+			now := time.Now()
+			for i := range numFiles {
+				rel := fmt.Sprintf("packages/pkg%d/file%d.ts", i%20, i)
+				id, err := s.UpsertFile("/repo/"+rel, rel, "typescript", "hash", now, 100)
+				if err != nil {
+					b.Fatal(err)
+				}
+				defs := []symbols.Symbol{
+					{Name: fmt.Sprintf("Fn%d", i), Kind: "function", StartLine: 1, EndLine: 10, Depth: 0, Language: "typescript"},
+				}
+				var imps []symbols.Import
+				var refs []symbols.Ref
+				for j := range 10 {
+					target := (i + j + 1) % numFiles
+					imps = append(imps, symbols.Import{
+						RawPath:  fmt.Sprintf("../../packages/pkg%d/file%d", target%20, target),
+						Language: "typescript",
+					})
+					refs = append(refs, symbols.Ref{
+						Name:     fmt.Sprintf("Fn%d", target),
+						Line:     j + 1,
+						Language: "typescript",
+						Kind:     symbols.RefKindCall,
+					})
+				}
+				if err := s.InsertSymbols(id, defs); err != nil {
+					b.Fatal(err)
+				}
+				if err := s.InsertImports(id, imps); err != nil {
+					b.Fatal(err)
+				}
+				if err := s.InsertRefs(id, refs); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				res, err := s.Structure(10)
+				if err != nil || len(res.TopByImportFan) != 10 {
+					b.Fatalf("structure: fan=%d, err=%v", len(res.TopByImportFan), err)
+				}
+			}
+		})
+	}
+}

@@ -766,13 +766,18 @@ func (s *Store) Structure(limit int) (*StructureResult, error) {
 
 	// Top symbols by ref count
 	refRows, err := s.db.Query(`
-		SELECT r.name, COUNT(*) as cnt,
+		WITH ref_counts AS (
+			SELECT name, COUNT(*) AS cnt
+			FROM refs
+			GROUP BY name
+		)
+		SELECT rc.name, rc.cnt,
 		       s.kind, f.path, f.rel_path, s.start_line, s.end_line, s.parent, s.depth, s.signature, s.language, s.body_hash
-		FROM refs r
-		JOIN symbols s ON s.name = r.name AND s.depth = 0
+		FROM ref_counts rc
+		JOIN symbols s ON s.name = rc.name AND s.depth = 0
 		JOIN files f ON s.file_id = f.id
-		GROUP BY r.name, f.path
-		ORDER BY cnt DESC
+		GROUP BY rc.name, f.path
+		ORDER BY rc.cnt DESC, f.rel_path ASC
 		LIMIT ?
 	`, limit)
 	if err == nil {
@@ -788,25 +793,8 @@ func (s *Store) Structure(limit int) (*StructureResult, error) {
 	}
 
 	// Top files by import fan-in (how many other files import this file's package/path)
-	impRows, err := s.db.Query(`
-		SELECT f.rel_path, f.language, COUNT(DISTINCT i.file_id) as cnt
-		FROM files f
-		JOIN imports i ON i.raw_path LIKE '%' || REPLACE(f.rel_path, '/', '.') || '%'
-		   OR i.raw_path LIKE '%' || REPLACE(REPLACE(f.rel_path, '/', '.'), '.go', '') || '%'
-		   OR i.raw_path LIKE '%' || REPLACE(REPLACE(f.rel_path, '/', '.'), '.py', '') || '%'
-		GROUP BY f.rel_path
-		HAVING cnt > 1
-		ORDER BY cnt DESC
-		LIMIT ?
-	`, limit)
-	if err == nil {
-		defer impRows.Close()
-		for impRows.Next() {
-			var rf RankedFile
-			if err := impRows.Scan(&rf.RelPath, &rf.Language, &rf.Count); err == nil {
-				result.TopByImportFan = append(result.TopByImportFan, rf)
-			}
-		}
+	if topImports, err := s.topByImportFan(limit); err == nil {
+		result.TopByImportFan = topImports
 	}
 
 	// Top packages/directories by symbol count
