@@ -389,9 +389,14 @@ func Index(root, dbPath string, opts Options) (*Stats, error) {
 	force := opts.Force || upgrade
 
 	// RelBase keeps RelPath (and exclude matching) repo-relative even when
-	// walking only a subtree.
+	// walking only a subtree. Load .cymbalignore live on every run without
+	// persisting it into meta.index_exclude so edits take effect immediately.
+	fileExcludes, err := LoadIgnoreFile(root)
+	if err != nil {
+		return nil, err
+	}
 	files, walkStats, err := walker.WalkWithOptions(walkPath, workers, lang.Default.Supported, walker.WalkOptions{
-		Exclude:           opts.Exclude,
+		Exclude:           mergeExcludes(fileExcludes, opts.Exclude),
 		IncludeGenerated:  opts.IncludeGenerated,
 		IncludeLargeFiles: opts.IncludeLargeFiles,
 		RelBase:           root,

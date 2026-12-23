@@ -62,6 +62,21 @@ cymbal index . --force --workers 8
 cymbal index . --exclude 'src/generated/**'
 ```
 
+#### `.cymbalignore`
+
+Place an optional `.cymbalignore` file at the repository root to share exclude patterns across git worktrees, clones, and CI runs (CLI `--exclude` flags are stored only in that checkout's local SQLite database).
+
+- One pattern per line, using the same glob and substring matching semantics as `--exclude`.
+- Blank lines and lines starting with `#` are ignored; leading/trailing whitespace and CRLF line endings are trimmed.
+- Merged with any `--exclude` flags passed to `cymbal index` or stored in the database.
+- Read live on every `cymbal index` and query refresh (not copied into SQLite metadata), so adding or removing a pattern takes effect on the next refresh.
+
+```text
+# Vendored third-party submodules
+third_party/plannotator/**
+prototypes/
+```
+
 ---
 
 ## `cymbal version`

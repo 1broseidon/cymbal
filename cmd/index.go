@@ -15,6 +15,11 @@ var indexCmd = &cobra.Command{
 	Short: "Index a directory for symbol discovery",
 	Long: `Index a directory for symbol discovery.
 
+An optional .cymbalignore file at the repository root lists exclude patterns
+(one per line; blank lines and lines starting with # are ignored). It is read
+on every index and refresh and merged with --exclude, so exclusions carry into
+git worktrees and clones.
+
 Pointing at a subdirectory of a git repo updates the repo's index in place,
 restricted to that subtree: files outside the subtree are neither reparsed
 nor pruned. Filter flags (--exclude, --include-*) on a subtree run apply to
