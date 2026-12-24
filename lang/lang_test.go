@@ -23,6 +23,8 @@ func TestForFileExtensions(t *testing.T) {
 		{"App.jsx", "javascript"},
 		{"index.ts", "typescript"},
 		{"App.tsx", "tsx"},
+		{"card.gts", "typescript"},
+		{"card.gjs", "javascript"},
 		{"lib.rs", "rust"},
 		{"app.rb", "ruby"},
 		{"Main.java", "java"},

@@ -52,6 +52,13 @@ func ParseSource(src []byte, filePath, lang string, tsLang *sitter.Language) (*s
 	if i := bytes.IndexByte(src, 0); i >= 0 {
 		src = src[:i]
 	}
+	glimmer := isGlimmerFile(filePath)
+	parseSrc := src
+	var templates []glimmerBlock
+	if glimmer {
+		templates = findGlimmerBlocks(src)
+		parseSrc = blankGlimmerBlocks(src, templates)
+	}
 	p := sitter.NewParser()
 	defer p.Close()
 
@@ -59,14 +66,14 @@ func ParseSource(src []byte, filePath, lang string, tsLang *sitter.Language) (*s
 		return nil, fmt.Errorf("setting parser language: %w", err)
 	}
 
-	tree := p.Parse(src, nil)
+	tree := p.Parse(parseSrc, nil)
 	if tree == nil {
 		return nil, fmt.Errorf("parsing failed")
 	}
 	defer tree.Close()
 
 	extractor := &symbolExtractor{
-		src:      src,
+		src:      parseSrc,
 		filePath: filePath,
 		lang:     lang,
 	}
@@ -75,6 +82,11 @@ func ParseSource(src []byte, filePath, lang string, tsLang *sitter.Language) (*s
 	if lang == "kotlin" && tree.RootNode().HasError() {
 		extractor.recoverKotlinTopLevelTypes()
 	}
+	if glimmer {
+		extractor.refs = append(extractor.refs, glimmerTemplateRefs(src, templates, lang)...)
+	}
+	// Hashed from src, not parseSrc, so an edit inside a Glimmer template
+	// still changes the hash of the class that holds it.
 	setBodyHashes(src, extractor.symbols)
 	return &symbols.ParseResult{
 		Symbols: extractor.symbols,

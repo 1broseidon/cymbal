@@ -77,6 +77,7 @@ func TestAffectedTestsNamingUsesActualCounterparts(t *testing.T) {
 	}{
 		{"item.go", "package p\nfunc item() {}\n", []string{"item_test.go"}},
 		{"item.ts", "export function item() {}\n", []string{"item.test.jsx", "item.spec.tsx", "item.test.mjs"}},
+		{"item.gts", "export function item() {}\n", []string{"item.test.gts", "item.spec.gjs"}},
 		{"item.py", "def item():\n    pass\n", []string{"test_item.py", "item_test.py"}},
 	} {
 		t.Run(tc.source, func(t *testing.T) {

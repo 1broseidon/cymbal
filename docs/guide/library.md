@@ -400,8 +400,8 @@ Parseable/indexed languages:
 
 - Go
 - Python (`.py`, `.pyw`)
-- JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`)
-- TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`)
+- JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`, and Ember `.gjs`)
+- TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`, and Ember `.gts`)
 - Rust
 - C / C++
 - C#
